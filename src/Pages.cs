@@ -2022,6 +2022,92 @@ namespace Tunex
                 : "Адрес проекта на GitHub ещё не задан — обновления пока не работают.";
             check.Enabled = Updater.Configured;
             ShowStatus();
+
+            AddOverlay();
+        }
+
+        // ---- Оверлей поверх игр и работа в трее
+        void AddOverlay()
+        {
+            AppState st = App.Manager.State;
+            Add(new SectionLabel("Оверлей"));
+            Card c = Add(new Card());
+
+            ToggleSwitch on = new ToggleSwitch();
+            on.Checked = st.OverlayOn;
+            SettingRow onRow = c.Add(new SettingRow("Включить оверлей", OverlayText(), on));
+            onRow.Glyph = Icons.Display; onRow.GlyphColor = Theme.Accent;
+
+            DarkDropdown key = new DarkDropdown();
+            key.Items.AddRange(Overlay.KeyNames);
+            key.SelectedIndex = Overlay.KeyIndex(st.OverlayKey);
+            SettingRow keyRow = c.Add(new SettingRow("Горячая клавиша", "Показать или скрыть окошко прямо в игре. Ctrl + Shift + F9 и F10 заняты замером FPS и разбором лагов.", key));
+            keyRow.Glyph = Icons.Settings; keyRow.GlyphColor = Theme.Text2;
+
+            DarkDropdown corner = new DarkDropdown();
+            corner.Items.AddRange(Overlay.CornerNames);
+            corner.SelectedIndex = Math.Max(0, Math.Min(3, st.OverlayCorner));
+            SettingRow cornerRow = c.Add(new SettingRow("Где показывать", "Угол экрана, на котором сейчас игра.", corner));
+            cornerRow.Glyph = Icons.Display; cornerRow.GlyphColor = Theme.Text2;
+
+            List<int> steps = new List<int>();
+            for (int v = 60; v <= 100; v += 5) steps.Add(v);
+            Stepper opacity = new Stepper(steps.ToArray(), st.OverlayOpacity, delegate(int v) { return v + "%"; });
+            SettingRow opRow = c.Add(new SettingRow("Непрозрачность", "100% — окошко полностью плотное, меньше — сквозь него видно игру.", opacity));
+            opRow.Glyph = Icons.Eye; opRow.GlyphColor = Theme.Text2;
+
+            FlatButton preview = new FlatButton("Показать или скрыть", false, Icons.Eye);
+            SettingRow pvRow = c.Add(new SettingRow("Посмотреть, как выглядит", "Окошко появится поверх всех окон. Скорость интернета замеряется только по кнопке Speedtest в нём.", preview));
+            pvRow.Glyph = Icons.Info; pvRow.GlyphColor = Theme.Text2;
+
+            c.Footer = "Если оверлей не виден в игре — переключите игру в режим «Полноэкранный в окне». В эксклюзивном полноэкранном режиме Windows не даёт показывать окна поверх игры, " +
+                "а встраиваться в саму игру Tunex не будет: это опасно из-за античитов.";
+
+            Action sync = delegate
+            {
+                key.Enabled = corner.Enabled = opacity.Enabled = preview.Enabled = st.OverlayOn;
+                onRow.Description = OverlayText();
+                onRow.Invalidate(); key.Invalidate(); corner.Invalidate(); opacity.Invalidate();
+                c.Relayout();
+            };
+            Action apply = delegate
+            {
+                st.Save();
+                App.Form.ApplyOverlayHotkey();
+                if (st.OverlayOn && !MainForm.OverlayHotkeyOk) App.Error("Клавиши " + st.OverlayKey + " заняты другой программой — выберите другие.");
+                sync();
+            };
+            on.CheckedChanged += delegate
+            {
+                st.OverlayOn = on.Checked; apply();
+                App.Toast(on.Checked ? "Оверлей включён: " + st.OverlayKey : "Оверлей выключен", Theme.Green);
+            };
+            key.SelectedIndexChanged += delegate { st.OverlayKey = Overlay.KeyNames[key.SelectedIndex]; apply(); };
+            corner.SelectedIndexChanged += delegate { st.OverlayCorner = corner.SelectedIndex; apply(); };
+            opacity.Changed += delegate(int v) { st.OverlayOpacity = v; st.Save(); Overlay.Apply(); };
+            preview.Click += delegate { Overlay.Toggle(); };
+            sync();
+
+            Add(new SectionLabel("Работа в фоне"));
+            Card t = Add(new Card());
+            ToggleSwitch keep = new ToggleSwitch();
+            keep.Checked = !st.NoTray;
+            keep.CheckedChanged += delegate
+            {
+                st.NoTray = !keep.Checked; st.Save();
+                App.Toast(keep.Checked ? "Крестик прячет Tunex в трей" : "Крестик полностью закрывает Tunex", Theme.Green);
+            };
+            SettingRow kr = t.Add(new SettingRow("Оставаться в трее после закрытия окна",
+                "Работают горячие клавиши, оверлей, «Разбор лагов» и всё, что Tunex делает при запуске игр. Разделы при этом выгружаются из памяти. " +
+                "Выключите — и крестик будет полностью закрывать Tunex. Закрыть из трея: правый клик по значку → «Выход».", keep));
+            kr.Glyph = Icons.Min; kr.GlyphColor = Theme.Accent;
+        }
+
+        static string OverlayText()
+        {
+            AppState st = App.Manager.State;
+            return "Маленькое окошко поверх игры: скорость интернета, загрузка памяти и замер скорости по кнопке. " +
+                (st.OverlayOn ? "Показать или скрыть — " + st.OverlayKey + "." : "Пока выключен — не занимает ни памяти, ни процессора.");
         }
 
         void ShowStatus()

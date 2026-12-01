@@ -78,6 +78,7 @@ namespace Tunex
                             HttpWebRequest w = (HttpWebRequest)WebRequest.Create(down ? DownUrl : UpUrl);
                             w.UserAgent = "Tunex/" + Theme.Version;
                             w.Timeout = 10000; w.ReadWriteTimeout = 10000;
+                            w.KeepAlive = false;   // после проверки не оставлять открытых соединений
                             lock (reqs) reqs.Add(w);
                             if (down)
                             {
