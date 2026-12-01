@@ -26,7 +26,18 @@ namespace Tunex
             {
                 if (App.Form != null) App.Error("Ошибка: " + e.Exception.Message);
             };
+            // Одна копия: Tunex мог остаться в трее. Своя папка состояния (TUNEX_STATE_DIR) — для проверок, там можно несколько
+            System.Threading.Mutex one = null;
+            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TUNEX_STATE_DIR")))
+            {
+                bool mine;
+                one = new System.Threading.Mutex(true, "Local\\Tunex.SingleInstance", out mine);
+                // Перезапуск от администратора: старая копия ещё закрывается — подождать её
+                if (!mine) { try { mine = one.WaitOne(4000); } catch (System.Threading.AbandonedMutexException) { mine = true; } }
+                if (!mine) { MainForm.PostMessage((IntPtr)0xFFFF, MainForm.ShowMessage, IntPtr.Zero, IntPtr.Zero); return; }
+            }
             Application.Run(new MainForm());
+            GC.KeepAlive(one);
         }
     }
 
@@ -302,6 +313,9 @@ namespace Tunex
         readonly SensorService sensors = new SensorService();
         readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer();
         Page current; string currentKey; int gameTick;
+        NotifyIcon tray;          // значок в трее: Tunex работает в фоне после закрытия окна
+        bool exiting;             // «Выход» из меню трея или завершение программы — не прятать в трей
+        string trayPage;          // раздел, который был открыт, когда окно спрятали
 
         public MainForm()
         {
@@ -373,17 +387,18 @@ namespace Tunex
                 try { FpsMeter.Tick(); } catch { }
                 if (current != null) current.OnTick();
                 if (++gameTick % 3 == 0) { try { WatchGames(); } catch { } }
-                if (gameTick % 15 == 0) UpdateBackupButton();
+                if (gameTick % 15 == 0 && Visible) UpdateBackupButton();
             };
 
             FpsMeter.Finished += delegate(FpsRun r, string err)
             {
                 if (err != null) { ShowToast("Замер FPS: " + err, Theme.Red, 8000); return; }
                 ShowToast("Замер готов: " + r.Game + " — в среднем " + FpsPage.Fps(r.Avg) + " FPS, 1% низкие " + FpsPage.Fps(r.Low1) + ".", Theme.Green, 8000);
-                if (currentKey != "fps") Navigate("fps");
+                if (!Visible) trayPage = "fps"; else if (currentKey != "fps") Navigate("fps");
             };
 
             Application.AddMessageFilter(new EdgeResizer(this));
+            CreateTray();
             sensors.Start();
             LagRecorder.Start();
             ThreadPool.QueueUserWorkItem(delegate { SysInfo.LoadHardware(); });
@@ -408,6 +423,7 @@ namespace Tunex
                 if (a == "--tweak" && next != null) Shown += delegate { ShowTweak(Catalog.Resolve(next), null); };
                 if (a == "--wizard") Shown += delegate { StartWizard(); };
                 if (a == "--bench") Shown += delegate { RunBench(); };
+                if (a == "--overlay") Shown += delegate { if (App.Manager.State.OverlayOn) Overlay.Show(); };
                 if (a == "--bottom") Shown += delegate
                 {
                     // Каждые 4 с в течение 32 с — страницы вроде «Оценки ПК» и пинга заполняются в фоне
@@ -442,9 +458,28 @@ namespace Tunex
             int dark = Theme.Dark ? 1 : 0; Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4);
             RegisterHotKey(Handle, HotkeyFps, 0x0002 | 0x0004 | 0x4000, 0x78);   // Ctrl + Shift + F9, без автоповтора
             LagHotkeyOk = RegisterHotKey(Handle, HotkeyLag, 0x0002 | 0x0004 | 0x4000, 0x79);   // Ctrl + Shift + F10 — разбор лага
+            ApplyOverlayHotkey();
+            try { ChangeWindowMessageFilterEx(Handle, ShowMessage, 1, IntPtr.Zero); } catch { }
         }
 
-        const int HotkeyFps = 0x7F01, HotkeyLag = 0x7F02;
+        const int HotkeyFps = 0x7F01, HotkeyLag = 0x7F02, HotkeyOverlay = 0x7F03;
+        public static bool OverlayHotkeyOk = true;
+
+        // Сообщение «покажись» от второй копии Tunex
+        public static readonly int ShowMessage = RegisterWindowMessage("Tunex.Show");
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int RegisterWindowMessage(string name);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ChangeWindowMessageFilterEx(IntPtr h, int msg, uint action, IntPtr info);
+
+        // Оверлей выключен — клавиша не регистрируется вовсе; включён — регистрируется выбранная
+        public void ApplyOverlayHotkey()
+        {
+            if (!IsHandleCreated) return;
+            UnregisterHotKey(Handle, HotkeyOverlay);
+            AppState st = App.Manager.State;
+            OverlayHotkeyOk = !st.OverlayOn || RegisterHotKey(Handle, HotkeyOverlay, Overlay.Mods(st.OverlayKey), Overlay.Vk(st.OverlayKey));
+            Overlay.Apply();
+        }
         public static bool LagHotkeyOk = true;
         DateTime lagLast = DateTime.MinValue;
 
@@ -549,6 +584,8 @@ namespace Tunex
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyLag) { CaptureLag(); return; }   // Ctrl + Shift + F10
+            if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyOverlay) { Overlay.Toggle(); return; }   // оверлей поверх игры
+            if (m.Msg == ShowMessage && ShowMessage != 0) { ShowFromTray(); return; }   // запустили Tunex ещё раз
             if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyFps)   // WM_HOTKEY: Ctrl + Shift + F9 — замер FPS прямо из игры
             {
                 string err = FpsMeter.Hotkey();
@@ -823,8 +860,7 @@ namespace Tunex
                             BeginInvoke(new Action(delegate
                             {
                                 FpsHistory.Add(r);
-                                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-                                Activate();
+                                ShowFromTray();
                                 if (!modal.IsOpen) ShowCard(new FpsSummaryDialog(r));
                                 if (currentKey == "fps") RebuildCurrentFps();
                             }));
@@ -869,10 +905,75 @@ namespace Tunex
             catch (Win32Exception) { } // пользователь нажал «Нет» в UAC
         }
 
+        // ---------------------------------------------------------------- Трей: окно закрыто, Tunex работает в фоне
+        void CreateTray()
+        {
+            tray = new NotifyIcon();
+            tray.Icon = Icon ?? SystemIcons.Application;
+            tray.Text = Theme.AppName;
+            tray.Visible = true;
+            ContextMenuStrip m = new ContextMenuStrip();
+            m.Renderer = new DarkRenderer();
+            m.ShowImageMargin = false;
+            m.Font = Theme.FontBody;
+            m.BackColor = Theme.Pop;
+            ToolStripItem open = m.Items.Add("Открыть Tunex");
+            open.Click += delegate { ShowFromTray(); };
+            ToolStripItem ov = m.Items.Add("Показать или скрыть оверлей");
+            ov.Click += delegate { Overlay.Toggle(); };
+            ToolStripItem quit = m.Items.Add("Выход");
+            quit.Click += delegate { exiting = true; Close(); };
+            foreach (ToolStripItem it in m.Items) { it.ForeColor = Theme.Text; it.Padding = new Padding(Theme.S(8), Theme.S(6), Theme.S(8), Theme.S(6)); }
+            m.Opening += delegate { ov.Visible = App.Manager.State.OverlayOn; };
+            tray.ContextMenuStrip = m;
+            tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) ShowFromTray(); };
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (!exiting && e.CloseReason == CloseReason.UserClosing && !App.Manager.State.NoTray)
+            {
+                e.Cancel = true;
+                HideToTray();
+                return;
+            }
+            base.OnFormClosing(e);
+        }
+
+        // Спрятать окно и выгрузить все разделы: в фоне остаются только трей, горячие клавиши, запись для «Разбора лагов»,
+        // слежение за играми и автообновление — как и раньше
+        void HideToTray()
+        {
+            CloseModal();
+            Hide();
+            trayPage = currentKey;
+            current = null; currentKey = null;
+            content.SuspendLayout();
+            foreach (Page p in pages.Values) { content.Controls.Remove(p); p.Dispose(); }
+            pages.Clear();
+            content.ResumeLayout();
+            try { Displays.ReleaseAll(); } catch { }
+            GC.Collect();
+            if (!App.Manager.State.TrayHintShown)
+            {
+                App.Manager.State.TrayHintShown = true; App.Manager.State.Save();
+                try { tray.ShowBalloonTip(5000, "Tunex работает в фоне", "Значок — в трее рядом с часами. Полностью закрыть Tunex можно через его меню или в «Настройках».", ToolTipIcon.Info); } catch { }
+            }
+        }
+
+        public void ShowFromTray()
+        {
+            if (!Visible) { Show(); Navigate(trayPage ?? "home"); }
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Activate();
+        }
+
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             tick.Stop();
-            try { UnregisterHotKey(Handle, HotkeyFps); UnregisterHotKey(Handle, HotkeyLag); } catch { }
+            if (tray != null) { tray.Visible = false; tray.Dispose(); }
+            try { Overlay.Hide(); } catch { }
+            try { UnregisterHotKey(Handle, HotkeyFps); UnregisterHotKey(Handle, HotkeyLag); UnregisterHotKey(Handle, HotkeyOverlay); } catch { }
             LagRecorder.Stop();
             FpsMeter.Shutdown();
             if (gameFps != null) { try { gameFps.Finish(); } catch { } gameFps = null; }

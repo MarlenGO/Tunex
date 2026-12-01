@@ -845,6 +845,12 @@ namespace Tunex
         public bool GameSummary;                 // показывать итог после игры (запись FPS, пока идёт игра из списка)
         public int FpsDuration;                  // длительность замера по кнопке, секунд (0 — 60)
         public int FpsDelay = 10;                // отсчёт перед замером, секунд
+        public bool OverlayOn;                   // оверлей поверх игр включён (по умолчанию выключен)
+        public string OverlayKey = "Ctrl + Shift + F8";   // горячая клавиша оверлея — одна из Overlay.KeyNames
+        public int OverlayCorner = 1;            // 0 — слева сверху, 1 — справа сверху, 2 — слева снизу, 3 — справа снизу
+        public int OverlayOpacity = 90;          // непрозрачность, 60–100 %
+        public bool NoTray;                      // true — закрытие окна завершает Tunex (по умолчанию остаётся в трее)
+        public bool TrayHintShown;               // подсказка «Tunex работает в трее» уже была
         public List<string> CleanPick = new List<string>(), CleanSkip = new List<string>();   // «Обслуживание»: что чистить сверх / вопреки обычному выбору
         public List<string> UnloadPick = new List<string>(), UnloadSkip = new List<string>();   // «Перед игрой»: что закрывать сверх / вопреки обычному выбору
         public List<ClosedApp> Unloaded = new List<ClosedApp>();   // закрытые программы, которые надо вернуть

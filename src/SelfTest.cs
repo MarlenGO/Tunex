@@ -350,6 +350,45 @@ namespace Tunex
                     check(v1 == "Сильные лаги, когда интернет занят" && v2 == "Роутер справляется с нагрузкой", "пинг под нагрузкой: итог — " + v1 + " / " + v2);
                 }
 
+                // Оверлей: настройки сохраняются, скорость и память считаются верно, без показа окна таймера нет
+                {
+                    AppState os = App.Manager.State;
+                    os.OverlayOn = true; os.OverlayKey = "Ctrl + Shift + O"; os.OverlayCorner = 3; os.OverlayOpacity = 75; os.NoTray = true;
+                    os.Save();
+                    AppState ol = AppState.Load();
+                    check(ol.OverlayOn && ol.OverlayKey == "Ctrl + Shift + O" && ol.OverlayCorner == 3 && ol.OverlayOpacity == 75 && ol.NoTray, "оверлей: настройки сохраняются и читаются");
+                    AppState fresh = new AppState();
+                    check(!fresh.OverlayOn && fresh.OverlayKey == "Ctrl + Shift + F8" && fresh.OverlayOpacity == 90 && !fresh.NoTray, "оверлей: по умолчанию выключен, клавиша Ctrl + Shift + F8, Tunex остаётся в трее");
+                    bool clash = false;
+                    foreach (string k in Overlay.KeyNames) if ((Overlay.Mods(k) & 0x7) == 0x6 && (Overlay.Vk(k) == 0x78 || Overlay.Vk(k) == 0x79)) clash = true;
+                    check(!clash && Overlay.KeyIndex("нет такой") == 0, "оверлей: клавиши не совпадают с Ctrl + Shift + F9 и F10");
+
+                    double bps = Overlay.BitsPerSec(1000, 1251000, 1.0), half = Overlay.BitsPerSec(0, 500000, 2.0), reset = Overlay.BitsPerSec(900000, 1000, 1.0);
+                    check(Math.Abs(bps - 10000000) < 1 && Math.Abs(half - 2000000) < 1 && reset == 0, "оверлей: скорость из двух замеров байтов (" + bps + " бит/с; сброс счётчика — 0)");
+                    string r1 = Overlay.Rate(500), r2 = Overlay.Rate(850000), r3 = Overlay.Rate(12400000), r4 = Overlay.Rate(140000000), r5 = Overlay.Rate(1200000000);
+                    check(r1 == "0 Кбит/с" && r2 == "850 Кбит/с" && r3 == "12,4 Мбит/с" && r4 == "140 Мбит/с" && r5 == "1,2 Гбит/с", "оверлей: Кбит/Мбит/Гбит — " + r1 + ", " + r2 + ", " + r3 + ", " + r4 + ", " + r5);
+                    float rp; string rs = Overlay.Ram(16UL << 30, 6UL << 30, out rp);
+                    float rz; string rn = Overlay.Ram(0, 0, out rz);
+                    check(rs == "10,0 / 16 ГБ" && Math.Abs(rp - 62.5f) < 0.01f && rn == "—" && rz == 0, "оверлей: память — " + rs + " · " + rp + "%");
+
+                    os.OverlayOn = false;
+                    Overlay.Toggle();
+                    check(!Overlay.Created && !Overlay.Running, "оверлей: выключен — окна и таймера нет");
+                    os.OverlayOn = true;
+                    Overlay.Show();
+                    bool shown = Overlay.Visible && Overlay.Running;
+                    Overlay.Hide();
+                    check(shown && !Overlay.Visible && !Overlay.Running && Overlay.Created, "оверлей: показан — таймер идёт, скрыт — таймер остановлен, окно сохранено");
+                    os.OverlayOn = false;
+                    Overlay.Apply();
+                    check(!Overlay.Created && !Overlay.Running, "оверлей: выключили — окно освобождено");
+
+                    int nic = 0;
+                    try { foreach (System.Net.NetworkInformation.NetworkInterface n in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()) if (Overlay.Counted(n)) { nic++; log.AppendLine("      сеть для оверлея: " + n.Name + " (" + n.Description + ")"); } } catch { }
+                    check(nic >= 1, "оверлей: найдено сетевых подключений " + nic);
+                    os.NoTray = false; os.OverlayKey = "Ctrl + Shift + F8"; os.OverlayCorner = 1; os.OverlayOpacity = 90; os.Save();
+                }
+
                 // Игры: требования Steam
                 {
                     string cm;
