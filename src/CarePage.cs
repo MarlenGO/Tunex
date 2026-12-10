@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -17,32 +17,39 @@ namespace Tunex
         List<CleanItem> clean; bool cleanBusy, cleaning;
         List<StartupItem> starts; List<BootInfo> boots; bool startBusy;
 
-        public CarePage()
+        readonly string part;   // care — очистка диска, boot — автозагрузка, mouse — мышь
+
+        public CarePage(string part)
         {
-            Add(new PageHeader(Icons.Repair, "Обслуживание", "Мышь, место на диске и автозагрузка — то, что незаметно мешает играть.", null));
-
-            Add(new SectionLabel("Мышь"));
-            mouseCard = Add(new Card());
-            pad = Add(new MousePad());
-            pad.Visible = false;
-            pad.Done += delegate(int hz, int steady) { mouseHz = hz; mouseSteady = steady; pad.Visible = false; FillMouse(); PerformLayout(); };
-
-            Add(new SectionLabel("Место на диске"));
-            cleanCard = Add(new Card());
-
-            Add(new SectionLabel("Автозагрузка"));
-            bootCard = Add(new Card());
-            startCard = Add(new Card());
-
-            FillMouse(); FillClean(); FillStart();
+            this.part = part;
+            AddNavHeader(part, null);
+            if (part == "mouse")
+            {
+                mouseCard = Add(new Card());
+                pad = Add(new MousePad());
+                pad.Visible = false;
+                pad.Done += delegate(int hz, int steady) { mouseHz = hz; mouseSteady = steady; pad.Visible = false; FillMouse(); PerformLayout(); };
+                FillMouse();
+            }
+            else if (part == "boot")
+            {
+                bootCard = Add(new Card());
+                startCard = Add(new Card());
+                FillStart();
+            }
+            else
+            {
+                cleanCard = Add(new Card());
+                FillClean();
+            }
         }
 
         public override void OnShow()
         {
-            if (clean == null && !cleanBusy) ScanClean();
-            if (starts == null && !startBusy) ScanStart();
+            if (part == "care" && clean == null && !cleanBusy) ScanClean();
+            if (part == "boot" && starts == null && !startBusy) ScanStart();
             // Для проверки: --mouse сразу запускает проверку мыши
-            if (!autoMouse && Array.IndexOf(Environment.GetCommandLineArgs(), "--mouse") >= 0) { autoMouse = true; mouseCard.Visible = false; pad.Visible = true; pad.Start(); PerformLayout(); }
+            if (part == "mouse" && !autoMouse && Array.IndexOf(Environment.GetCommandLineArgs(), "--mouse") >= 0) { autoMouse = true; mouseCard.Visible = false; pad.Visible = true; pad.Start(); PerformLayout(); }
         }
         bool autoMouse;
 
@@ -57,7 +64,7 @@ namespace Tunex
             if (mouseHz <= 0)
             {
                 SettingRow r = mouseCard.Add(new SettingRow(mouseHz == 0 ? "Не удалось поймать движение — попробуйте ещё раз" : "Какая частота у вашей мыши?",
-                    "Частота опроса — сколько раз в секунду мышь сообщает о движении. Многие игровые мыши из коробки работают на 125 Гц вместо 1000. Проверка займёт 5 секунд: нужно просто водить мышью.", go));
+                    "5 секунд — просто водите мышью", go));
                 r.Glyph = Icons.Info; r.GlyphColor = mouseHz == 0 ? Theme.Orange : Theme.Accent;
             }
             else
@@ -94,14 +101,14 @@ namespace Tunex
             cleanCard.SuspendLayout(); cleanCard.Clear();
             if (clean == null || cleanBusy)
             {
-                SettingRow w = cleanCard.Add(new SettingRow(cleaning ? "Удаляю…" : "Считаю, сколько места можно освободить…", "Несколько секунд.", null));
+                SettingRow w = cleanCard.Add(new SettingRow(cleaning ? "Удаляю…" : "Считаю, сколько места можно освободить…", null, null));
                 w.Glyph = Icons.Refresh; w.GlyphColor = Theme.Text3;
             }
             else
             {
                 FlatButton go = new FlatButton("Очистить выбранное", true, Icons.Broom);
                 go.Click += delegate { CleanNow(); };
-                SettingRow sum = cleanCard.Add(new SettingRow("Можно освободить " + Unload.Size(PickedSize()), "Выбрано то, что безопасно удалить. Отметки Tunex запомнит.", go));
+                SettingRow sum = cleanCard.Add(new SettingRow("Можно освободить " + Unload.Size(PickedSize()), null, go));
                 sum.Glyph = Icons.Broom; sum.GlyphColor = Theme.Accent;
                 foreach (CleanItem i in clean)
                 {
@@ -167,7 +174,7 @@ namespace Tunex
             startCard.SuspendLayout(); startCard.Clear();
             if (starts == null || startBusy)
             {
-                SettingRow w = bootCard.Add(new SettingRow("Смотрю, что запускается вместе с Windows…", "Несколько секунд.", null));
+                SettingRow w = bootCard.Add(new SettingRow("Смотрю, что запускается вместе с Windows…", null, null));
                 w.Glyph = Icons.Refresh; w.GlyphColor = Theme.Text3;
                 startCard.Visible = false;
             }
@@ -201,7 +208,7 @@ namespace Tunex
                 }
                 if (l.Count == 0)
                 {
-                    SettingRow e = startCard.Add(new SettingRow("Вместе с Windows ничего не запускается", "Отлично — загрузка ничем не нагружена.", null));
+                    SettingRow e = startCard.Add(new SettingRow("Вместе с Windows ничего не запускается", null, null));
                     e.Glyph = Icons.Check; e.GlyphColor = Theme.Green;
                 }
                 startCard.Footer = "Включено: " + on + " из " + l.Count + ". Выключенная программа просто не запускается сама — открыть её можно как обычно. " +
@@ -301,7 +308,7 @@ namespace Tunex
         {
             Graphics g = e.Graphics; Theme.Smooth(g);
             RectangleF card = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            Theme.PaintCard(g, card, Theme.Sf(14));
+            Theme.PaintCard(g, card, Theme.CardRadius);
             float p = (float)Math.Min(1, Moved / Need);
             int cx = Width / 2;
             Theme.DrawText(g, "Водите мышью быстрыми кругами", Theme.FontCellTitle, Theme.Text, new Rectangle(0, Theme.S(34), Width, Theme.S(26)), TextFormatFlags.HorizontalCenter);

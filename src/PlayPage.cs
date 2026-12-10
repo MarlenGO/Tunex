@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Threading;
@@ -23,54 +23,64 @@ namespace Tunex
         class PingResult { public List<PingTarget> Servers; public PingTarget Router; }
         readonly Dictionary<string, PingResult> results = new Dictionary<string, PingResult>();
 
-        public PlayPage()
+        readonly string part;   // prep — разгрузка, ping — пинг до серверов, load — пинг под нагрузкой
+
+        public PlayPage(string part)
         {
-            refresh = new FlatButton("Обновить список", false, Icons.Refresh);
-            refresh.Click += delegate { Scan(); };
-            Add(new PageHeader(Icons.Play, "Перед игрой", "Освободите компьютер и проверьте интернет — за минуту до игры.", refresh));
-
-            Add(new SectionLabel("Разгрузка"));
-            unloadCard = Add(new Card());
-
-            auto = Add(new TweakGrid("Автоматически", "Для игр из раздела «Игры»: срабатывает, когда игра запускается. Когда игра закрыта, всё возвращается."));
-            auto.AddTweak(Catalog.Resolve("session.unload"));
-            auto.AddTweak(Catalog.Resolve("session.quiet"));
-
-            Add(new SectionLabel("Пинг до игровых серверов"));
-            games = Add(new JumpBar());
-            foreach (string g in NetPing.Games) games.Add(g, Icons.Network, NetPing.Title(g));
-            games.Selected = game;
-            games.Jump += delegate(string k) { if (pinging) { games.Selected = game; games.Invalidate(); return; } game = k; games.Selected = k; games.Invalidate(); ShowPing(); };
-            games.Margin = new Padding(0, 0, 0, Theme.S(12));
-            pingCard = Add(new Card());
-            pingTable = Add(new TableView());
-            pingTable.Columns.Add(new TableColumn("Сервер", 2.4f, false));
-            pingTable.Columns.Add(new TableColumn("Пинг", 1.0f, true));
-            pingTable.Columns.Add(new TableColumn("Скачки", 1.0f, true));
-            pingTable.Columns.Add(new TableColumn("Потери", 1.0f, true));
-            pingTable.Columns.Add(new TableColumn("Оценка", 1.3f, true));
-
-            Add(new SectionLabel("Пинг, когда интернет занят"));
-            loadCard = Add(new Card());
-            loadTable = Add(new TableView());
-            loadTable.Columns.Add(new TableColumn("Что происходит", 2.4f, false));
-            loadTable.Columns.Add(new TableColumn("Пинг", 1.0f, true));
-            loadTable.Columns.Add(new TableColumn("Рост", 1.0f, true));
-            loadTable.Columns.Add(new TableColumn("Потери", 1.0f, true));
-            loadTable.Columns.Add(new TableColumn("Скорость", 1.3f, true));
-
-            FillUnload();
-            ShowPing();
-            ShowLoad();
+            this.part = part;
+            if (part == "prep")
+            {
+                refresh = new FlatButton("Обновить", false, Icons.Refresh);
+                refresh.Click += delegate { Scan(); };
+                AddNavHeader("prep", refresh);
+                unloadCard = Add(new Card());
+                auto = Add(new TweakGrid("Во время игры", null));
+                auto.Margin = new Padding(0, Theme.S(14), 0, Theme.S(12));
+                auto.AddTweak(Catalog.Resolve("session.unload"));
+                auto.AddTweak(Catalog.Resolve("session.quiet"));
+                FillUnload();
+            }
+            else if (part == "ping")
+            {
+                AddNavHeader("ping", null);
+                games = Add(new JumpBar());
+                foreach (string g in NetPing.Games) games.Add(g, Icons.Network, NetPing.Title(g));
+                games.Selected = game;
+                games.Jump += delegate(string k) { if (pinging) { games.Selected = game; games.Invalidate(); return; } game = k; games.Selected = k; games.Invalidate(); ShowPing(); };
+                games.Margin = new Padding(0, 0, 0, Theme.S(12));
+                pingCard = Add(new Card());
+                pingTable = Add(new TableView());
+                pingTable.Columns.Add(new TableColumn("Сервер", 2.4f, false));
+                pingTable.Columns.Add(new TableColumn("Пинг", 1.0f, true));
+                pingTable.Columns.Add(new TableColumn("Скачки", 1.0f, true));
+                pingTable.Columns.Add(new TableColumn("Потери", 1.0f, true));
+                pingTable.Columns.Add(new TableColumn("Оценка", 1.3f, true));
+                ShowPing();
+            }
+            else
+            {
+                AddNavHeader("netload", null);
+                loadCard = Add(new Card());
+                loadTable = Add(new TableView());
+                loadTable.Columns.Add(new TableColumn("Что происходит", 2.4f, false));
+                loadTable.Columns.Add(new TableColumn("Пинг", 1.0f, true));
+                loadTable.Columns.Add(new TableColumn("Рост", 1.0f, true));
+                loadTable.Columns.Add(new TableColumn("Потери", 1.0f, true));
+                loadTable.Columns.Add(new TableColumn("Скорость", 1.3f, true));
+                ShowLoad();
+            }
         }
 
         public override void OnShow()
         {
-            auto.SyncAll();
-            if (groups == null && !scanning) Scan();
+            if (part == "prep")
+            {
+                auto.SyncAll();
+                if (groups == null && !scanning) Scan();
+            }
             // Для проверки интерфейса: --ping запускает замер пинга сразу
-            if (!autoPinged && Array.IndexOf(Environment.GetCommandLineArgs(), "--ping") >= 0) { autoPinged = true; RunPing(); }
-            if (!autoLoaded && Array.IndexOf(Environment.GetCommandLineArgs(), "--load") >= 0) { autoLoaded = true; RunLoad(); }
+            if (part == "ping" && !autoPinged && Array.IndexOf(Environment.GetCommandLineArgs(), "--ping") >= 0) { autoPinged = true; RunPing(); }
+            if (part == "load" && !autoLoaded && Array.IndexOf(Environment.GetCommandLineArgs(), "--load") >= 0) { autoLoaded = true; RunLoad(); }
         }
         bool autoPinged, autoLoaded;
 
@@ -104,19 +114,18 @@ namespace Tunex
                 List<string> names = new List<string>();
                 foreach (ClosedApp c in closed) if (!names.Contains(c.Name)) names.Add(c.Name);
                 SettingRow r = unloadCard.Add(new SettingRow("Закрыто на время игры: " + string.Join(", ", names.ToArray()),
-                    "Программы откроются снова, когда вы закроете игру из раздела «Игры». Можно вернуть и сейчас.", back));
+                    "Вернутся после игры", back));
                 r.Glyph = Icons.History; r.GlyphColor = Theme.Accent;
             }
 
             if (scanning || groups == null)
             {
-                SettingRow w = unloadCard.Add(new SettingRow(closing ? "Закрываю программы…" : "Смотрю, что сейчас запущено…", "Пара секунд.", null));
+                SettingRow w = unloadCard.Add(new SettingRow(closing ? "Закрываю программы…" : "Смотрю, что сейчас запущено…", null, null));
                 w.Glyph = Icons.Refresh; w.GlyphColor = Theme.Text3;
             }
             else if (groups.Count == 0)
             {
-                SettingRow ok = unloadCard.Add(new SettingRow("Лишних программ не нашлось",
-                    "Браузеры, торренты, облачные диски и другие тяжёлые программы сейчас не запущены. Можно играть.", null));
+                SettingRow ok = unloadCard.Add(new SettingRow("Лишних программ не нашлось", null, null));
                 ok.Glyph = Icons.Check; ok.GlyphColor = Theme.Green;
             }
             else
@@ -131,10 +140,9 @@ namespace Tunex
                     AppGroup gg = g;
                     ToggleSwitch sw = new ToggleSwitch();
                     sw.Checked = Unload.Picked(g);
-                    SettingRow r = new SettingRow(g.Name, Unload.Size(g.Memory) + " памяти · процессор " + App.Pct(g.Cpu), sw);
+                    SettingRow r = new SettingRow(g.Name, Unload.Size(g.Memory), sw);
                     sw.CheckedChanged += delegate { Unload.SetPicked(gg, sw.Checked); sum.Description = SummaryText(); unloadCard.Relayout(); sum.Invalidate(); };
                     r.Glyph = KindGlyph(g.Kind); r.GlyphColor = Theme.Text2;
-                    r.Badges.Add(new Badge(g.Kind, Theme.Text2));
                     unloadCard.Add(r);
                 }
             }
@@ -149,8 +157,7 @@ namespace Tunex
         {
             long mem = 0; int n = 0;
             if (groups != null) foreach (AppGroup g in groups) if (Unload.Picked(g)) { mem += g.Memory; n++; }
-            return n == 0 ? "Включите то, что закрыть перед игрой. Tunex запомнит выбор."
-                : "Выбрано: " + n + " — освободится около " + Unload.Size(mem) + " памяти. Tunex запомнит выбор.";
+            return n == 0 ? "Ничего не выбрано" : "Освободится " + Unload.Size(mem);
         }
 
         static string KindGlyph(string kind)
@@ -228,8 +235,7 @@ namespace Tunex
             if (res == null || pinging)
             {
                 SettingRow r = pingCard.Add(new SettingRow(pinging ? "Измеряю пинг до серверов " + NetPing.Title(game) + "…" : "Пинг до серверов " + NetPing.Title(game),
-                    pinging ? "Около 5 секунд. Ищу ближайшие серверы, потом по 20 раз проверяю каждый и ваш роутер."
-                            : "Tunex найдёт ближайшие серверы и измерит задержку, скачки и потери. И подскажет, кто виноват: Wi-Fi, провайдер или далёкий сервер.", go));
+                    pinging ? "Около 5 секунд" : null, go));
                 r.Glyph = Icons.Network; r.GlyphColor = pinging ? Theme.Text3 : Theme.Accent;
                 pingTable.Visible = false;
             }
@@ -293,10 +299,8 @@ namespace Tunex
             go.Click += delegate { RunLoad(); };
             if (loadRes == null || loading)
             {
-                SettingRow r = loadCard.Add(new SettingRow(loading ? loadStatus ?? "Проверяю…" : "Лагает, когда кто-то дома смотрит видео?",
-                    loading ? "Около 20 секунд. Во время проверки интернет будет занят полностью."
-                            : "Tunex займёт интернет на полную скорость — сначала скачиванием, потом отправкой — и в это время померит пинг. " +
-                              "Так видно, справляется ли роутер, когда канал занят. Проверка скачает и отправит проверочные данные (на быстром интернете — несколько сотен МБ), на диск ничего не сохраняется.", go));
+                SettingRow r = loadCard.Add(new SettingRow(loading ? loadStatus ?? "Проверяю…" : "Лагает, когда дома смотрят видео?",
+                    loading ? "Около 20 секунд" : "Проверка займёт интернет на 20 секунд", go));
                 r.Glyph = Icons.Network; r.GlyphColor = loading ? Theme.Text3 : Theme.Accent;
                 loadTable.Visible = false;
             }

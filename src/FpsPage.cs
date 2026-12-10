@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -12,7 +12,7 @@ namespace Tunex
     class FpsPage : Page
     {
         readonly FpsMeterCard meter;
-        readonly SectionLabel resultLabel;
+        readonly SectionLabel resultLabel, histLabel;
         readonly FpsResultView result;
         readonly TableView history;
         readonly List<FpsRun> shown = new List<FpsRun>();
@@ -20,14 +20,13 @@ namespace Tunex
 
         public FpsPage()
         {
-            Add(new PageHeader(Icons.Fps, "Замер FPS", "Сколько кадров на самом деле выдаёт игра — до и после настройки.", null));
+            AddNavHeader("fps", null);
             if (!SysInfo.IsAdmin)
             {
                 Card c = Add(new Card());
                 FlatButton b = new FlatButton("Перезапустить", true, Icons.Shield);
                 b.Click += delegate { App.Form.RestartAsAdmin(); };
-                SettingRow r = c.Add(new SettingRow("Для замера нужны права администратора",
-                    "Кадры игры видны только программам с правами администратора. Перезапустите Tunex — замер станет доступен.", b));
+                SettingRow r = c.Add(new SettingRow("Для замера нужны права администратора", null, b));
                 r.Glyph = Icons.Shield; r.GlyphColor = Theme.Orange;
             }
 
@@ -36,7 +35,6 @@ namespace Tunex
             resultLabel = Add(new SectionLabel("Результат"));
             result = Add(new FpsResultView());
 
-            Add(new SectionLabel("После игры"));
             Card sc = Add(new Card());
             ToggleSwitch sw = new ToggleSwitch();
             sw.Checked = App.Manager.State.GameSummary && PresentMon.Installed;
@@ -55,18 +53,17 @@ namespace Tunex
                 App.Manager.State.GameSummary = sw.Checked; App.Manager.State.Save();
                 App.Toast(sw.Checked ? "Итог после игры включён" : "Итог после игры выключен", Theme.Green);
             };
-            SettingRow sr = sc.Add(new SettingRow("Итог после игры",
-                "Пока идёт игра из раздела «Игры», Tunex записывает FPS. Когда вы её закроете — покажет средний FPS, просадки, рывки и температуру за всю игру. Запись почти не нагружает ПК.", sw));
+            SettingRow sr = sc.Add(new SettingRow("Итог после игры", "FPS, просадки и температура за всю игру", sw));
             sr.Glyph = Icons.History; sr.GlyphColor = Theme.Accent;
             if (App.Manager.State.Games.Count == 0)
             {
                 FlatButton go = new FlatButton("Добавить игру", false, Icons.Add);
                 go.Click += delegate { App.Form.Navigate("games"); };
-                SettingRow gr = sc.Add(new SettingRow("Список игр пуст", "Итог работает для игр, добавленных в разделе «Игры».", go));
+                SettingRow gr = sc.Add(new SettingRow("Сначала добавьте игру", null, go));
                 gr.Glyph = Icons.Info; gr.GlyphColor = Theme.Text2;
             }
 
-            Add(new SectionLabel("Все замеры"));
+            histLabel = Add(new SectionLabel("Все замеры"));
             history = Add(new TableView());
             history.Columns.Add(new TableColumn("Игра", 2.4f, false));
             history.Columns.Add(new TableColumn("Когда", 1.6f, false));
@@ -114,7 +111,7 @@ namespace Tunex
                 if (r == selected) history.Highlight = row;
             }
             history.Footer = all.Count == 0 ? "Замеров пока нет." : "Нажмите на строку, чтобы открыть замер. Хранятся последние " + FpsHistory.Keep + ".";
-            history.Visible = true;
+            history.Visible = histLabel.Visible = all.Count > 0;
             history.Done();
             PerformLayout();
         }
@@ -239,7 +236,8 @@ namespace Tunex
 
         bool Wide { get { return Width >= Theme.S(760); } }
 
-        const string DurLabel = "Длительность", DelayLabel = "Отсчёт перед стартом";
+        const string DurLabel = "Длительность", DelayLabel = "Отсчёт";
+        const string Hint = "В игре: Ctrl + Shift + F9 — начать или закончить";
 
         int stepsY;
 
@@ -271,18 +269,20 @@ namespace Tunex
             int h;
             if (idle)
             {
-                // Строка выбора времени: «Длительность [− 45 мин +]   Отсчёт перед стартом [− 10 с +]»; узко — в две строки
+                // «[Начать замер]   Длительность [− 1 мин +]   Отсчёт [− 10 с +]»; узко — переносится
                 int sy = P + Theme.S(42);
                 int l1 = Theme.Measure(DurLabel, Theme.FontSmall).Width + Theme.S(12);
                 int l2 = Theme.Measure(DelayLabel, Theme.FontSmall).Width + Theme.S(12);
-                dur.Location = new Point(P + l1, sy);
-                int x2 = dur.Right + Theme.S(32);
-                if (x2 + l2 + delay.Width <= Width - P) delay.Location = new Point(x2 + l2, sy);
-                else delay.Location = new Point(P + l2, sy + dur.Height + Theme.S(10));
-                stepsY = delay.Bottom + Theme.S(20);
-                int y = stepsY + StepsHeight() + Theme.S(18);
-                start.Location = new Point(P, y);
-                h = y + start.Height + P;
+                start.Location = new Point(P, sy);
+                int cy = sy + (start.Height - dur.Height) / 2;
+                int x1 = start.Right + Theme.S(28);
+                if (x1 + l1 + dur.Width > Width - P) { x1 = P; cy = start.Bottom + Theme.S(12); }
+                dur.Location = new Point(x1 + l1, cy);
+                int x2 = dur.Right + Theme.S(24);
+                if (x2 + l2 + delay.Width <= Width - P) delay.Location = new Point(x2 + l2, cy);
+                else delay.Location = new Point(P + l2, dur.Bottom + Theme.S(10));
+                stepsY = Math.Max(start.Bottom, delay.Bottom) + Theme.S(14);
+                h = stepsY + Theme.S(20) + P;
             }
             else
             {
@@ -306,7 +306,7 @@ namespace Tunex
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics; Theme.Smooth(g);
-            Theme.PaintCard(g, new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Theme.Sf(14));
+            Theme.PaintCard(g, new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Theme.CardRadius);
             int w = Width - P * 2;
             FpsMeter.Phase ph = FpsMeter.State;
             if (ph == FpsMeter.Phase.Idle)
@@ -317,20 +317,7 @@ namespace Tunex
                 int l2 = Theme.Measure(DelayLabel, Theme.FontSmall).Width + 2;
                 Theme.DrawText(g, DelayLabel, Theme.FontSmall, Theme.Text2, new Rectangle(delay.Left - Theme.S(12) - l2, delay.Top, l2, delay.Height), TextFormatFlags.VerticalCenter);
 
-                string[][] steps = Steps();
-                int y = stepsY;
-                if (Wide)
-                {
-                    int sh = StepsHeight();
-                    for (int i = 0; i < 3; i++) Step(g, steps, i, P + i * (StepW + Gap), y, StepW, sh);
-                }
-                else
-                    for (int i = 0; i < 3; i++) { int sh = StepH(steps[i]); Step(g, steps, i, P, y, StepW, sh); y += sh + Gap; }
-
-                string hint = "Уже в игре? Нажмите Ctrl + Shift + F9 — замер начнётся сразу. Ещё раз — закончится раньше.";
-                int hx = start.Right + Theme.S(16);
-                Theme.DrawText(g, hint, Theme.FontSmall, Theme.Text2, new Rectangle(hx, start.Top, Math.Max(Theme.S(50), Width - P - hx), start.Height),
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
+                Theme.DrawText(g, Hint, Theme.FontSmall, Theme.Text3, new Rectangle(P, stepsY, w, Theme.S(20)), TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
                 return;
             }
 
@@ -348,7 +335,7 @@ namespace Tunex
             float el = Math.Min(FpsMeter.Elapsed, FpsMeter.Duration);
             string game = FpsMeter.GameName;
             Theme.DrawText(g, "Идёт запись" + (game != null ? " · " + game : ""), Theme.FontH2, Theme.Text, new Rectangle(P, P, w, Theme.S(26)), TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            Theme.DrawText(g, Clock(el) + " из " + Clock(FpsMeter.Duration) + ". Играйте как обычно — двойной сигнал означает конец.", Theme.FontSmall, Theme.Text2,
+            Theme.DrawText(g, Clock(el) + " из " + Clock(FpsMeter.Duration), Theme.FontSmall, Theme.Text2,
                 new Rectangle(P, P + Theme.S(30), w, Theme.S(20)), TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             float live = FpsMeter.LiveFps;
             if (live < 0)
@@ -507,12 +494,8 @@ namespace Tunex
             int rows = 4 / (width >= Theme.S(640) ? 4 : 2);
             int y = P + Theme.S(50);
             y += rows * TileH + (rows - 1) * Theme.S(10) + Theme.S(18);
-            Color c; string v = Run.Verdict(out c);
+            Color c; string v = SettingRow.Brief(Run.Verdict(out c));
             y += Theme.Measure(v, Theme.FontBodyBold, w - Theme.S(20)).Height + Theme.S(10);
-            y += Theme.Measure(CompareText(), Theme.FontSmall, w).Height + Theme.S(10);
-            string st = SensorText();
-            if (st != null) y += Theme.Measure(st, Theme.FontSmall, w).Height + Theme.S(10);
-            foreach (string hint in Run.Hints()) y += Theme.Measure(hint, Theme.FontSmall, w - Theme.S(18)).Height + Theme.S(6);
             y += Theme.S(10) + Theme.S(150);   // график
             return y + P;
         }
@@ -529,48 +512,29 @@ namespace Tunex
         {
             if (Run == null) return;
             Graphics g = e.Graphics; Theme.Smooth(g);
-            if (!Compact) Theme.PaintCard(g, new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Theme.Sf(14));
+            if (!Compact) Theme.PaintCard(g, new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Theme.CardRadius);
             int w = Width - P * 2, y = P;
             Theme.DrawText(g, Run.Game, Theme.FontH2, Theme.Text, new Rectangle(P, y, w, Theme.S(26)), TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            Theme.DrawText(g, (Run.Session ? "Вся игра, " : "Замер, ") + Duration(Run.Seconds) + " · " + Backups.Short(Run.When) + " · кадров: " + Run.Frames.ToString("N0", CultureInfo.GetCultureInfo("ru-RU")),
+            Theme.DrawText(g, (Run.Session ? "Вся игра, " : "Замер, ") + Duration(Run.Seconds) + " · " + Backups.Short(Run.When),
                 Theme.FontSmall, Theme.Text2, new Rectangle(P, y + Theme.S(26), w, Theme.S(20)), TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             y += Theme.S(50);
 
             // Плитки с числами
             int cols = Cols, gap = Theme.S(10), tw = (w - gap * (cols - 1)) / cols;
-            Tile(g, 0, cols, tw, gap, y, "Средний FPS", FpsPage.Fps(Run.Avg), prev != null ? prev.Avg : -1, Run.Avg, true, "кадров в секунду");
-            Tile(g, 1, cols, tw, gap, y, "1% низкие", FpsPage.Fps(Run.Low1), prev != null ? prev.Low1 : -1, Run.Low1, true, "тяжёлые моменты");
-            Tile(g, 2, cols, tw, gap, y, "0,1% низкие", FpsPage.Fps(Run.Low01), prev != null ? prev.Low01 : -1, Run.Low01, true, "сильные просадки");
-            Tile(g, 3, cols, tw, gap, y, "Рывки в минуту", Run.StuttersPerMin.ToString("0.#", CultureInfo.InvariantCulture), prev != null ? prev.StuttersPerMin : -1, Run.StuttersPerMin, false, "заметные задержки");
+            Tile(g, 0, cols, tw, gap, y, "Средний FPS", FpsPage.Fps(Run.Avg), prev != null ? prev.Avg : -1, Run.Avg, true, null);
+            Tile(g, 1, cols, tw, gap, y, "1% низкие", FpsPage.Fps(Run.Low1), prev != null ? prev.Low1 : -1, Run.Low1, true, null);
+            Tile(g, 2, cols, tw, gap, y, "0,1% низкие", FpsPage.Fps(Run.Low01), prev != null ? prev.Low01 : -1, Run.Low01, true, null);
+            Tile(g, 3, cols, tw, gap, y, "Рывки в минуту", Run.StuttersPerMin.ToString("0.#", CultureInfo.InvariantCulture), prev != null ? prev.StuttersPerMin : -1, Run.StuttersPerMin, false, null);
             int rows = 4 / cols;
             y += rows * TileH + (rows - 1) * gap + Theme.S(18);
 
             // Вывод
-            Color vc; string verdict = Run.Verdict(out vc);
+            Color vc; string verdict = SettingRow.Brief(Run.Verdict(out vc));
             using (SolidBrush b = new SolidBrush(vc)) g.FillEllipse(b, P, y + Theme.S(5), Theme.S(9), Theme.S(9));
             int vh = Theme.Measure(verdict, Theme.FontBodyBold, w - Theme.S(20)).Height;
             Theme.DrawText(g, verdict, Theme.FontBodyBold, Theme.Text, new Rectangle(P + Theme.S(20), y, w - Theme.S(20), vh + 2), TextFormatFlags.WordBreak);
             y += vh + Theme.S(10);
 
-            string cmp = CompareText();
-            int ch = Theme.Measure(cmp, Theme.FontSmall, w).Height;
-            Theme.DrawText(g, cmp, Theme.FontSmall, Theme.Text2, new Rectangle(P, y, w, ch + 2), TextFormatFlags.WordBreak);
-            y += ch + Theme.S(10);
-
-            string st = SensorText();
-            if (st != null)
-            {
-                int sh = Theme.Measure(st, Theme.FontSmall, w).Height;
-                Theme.DrawText(g, st, Theme.FontSmall, Theme.Text2, new Rectangle(P, y, w, sh + 2), TextFormatFlags.WordBreak);
-                y += sh + Theme.S(10);
-            }
-            foreach (string hint in Run.Hints())
-            {
-                int hh = Theme.Measure(hint, Theme.FontSmall, w - Theme.S(18)).Height;
-                Theme.Glyph(g, Icons.Warning, Theme.FontIconTiny, Theme.Orange, new Rectangle(P, y, Theme.S(12), Theme.S(18)));
-                Theme.DrawText(g, hint, Theme.FontSmall, Theme.Text, new Rectangle(P + Theme.S(18), y, w - Theme.S(18), hh + 2), TextFormatFlags.WordBreak);
-                y += hh + Theme.S(6);
-            }
             y += Theme.S(10);
             Chart(g, new Rectangle(P, y, w, Theme.S(150)));
         }

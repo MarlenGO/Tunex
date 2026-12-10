@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -57,15 +57,24 @@ namespace Tunex
         {
             Graphics g = e.Graphics; Theme.Smooth(g);
             RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            // GlassWise: дорожка серая, включённая — зелёная; белый круглый бегунок с тенью
+            // «Графит»: дорожка тёмная, включённая — зелёная; бегунок светлый с тёмной точкой, выключенный — серый
             Color track = Theme.Blend(Theme.ToggleOff, Theme.Green, pos);
             if (!Enabled) track = Theme.Alpha(track, Math.Max(20, track.A * 2 / 5));
             Theme.FillRound(g, track, r, r.Height / 2);
-            float d = Height - Theme.Sf(4);
-            float x = Theme.Sf(2) + pos * (Width - Theme.Sf(4) - d);
-            RectangleF k = new RectangleF(x, Theme.Sf(2) - 0.5f, d, d);
-            using (SolidBrush sh = new SolidBrush(Color.FromArgb(Enabled ? 45 : 18, 0, 0, 0))) g.FillEllipse(sh, k.X, k.Y + Theme.Sf(1.5f), k.Width, k.Height);
-            using (SolidBrush kb = new SolidBrush(Enabled ? Color.White : Color.FromArgb(Theme.Dark ? 120 : 235, 255, 255, 255))) g.FillEllipse(kb, k);
+            float d = Height - Theme.Sf(6);
+            float x = Theme.Sf(3) + pos * (Width - Theme.Sf(6) - d);
+            RectangleF k = new RectangleF(x, Theme.Sf(3) - 0.5f, d, d);
+            Color off = Theme.Dark ? Color.FromArgb(112, 117, 124) : Color.White;
+            Color knob = Theme.Blend(off, Color.FromArgb(250, 251, 252), pos);
+            if (!Enabled) knob = Theme.Alpha(knob, 130);
+            using (SolidBrush sh = new SolidBrush(Color.FromArgb(Enabled ? 40 : 16, 0, 0, 0))) g.FillEllipse(sh, k.X, k.Y + Theme.Sf(1f), k.Width, k.Height);
+            using (SolidBrush kb = new SolidBrush(knob)) g.FillEllipse(kb, k);
+            if (pos > 0.5f)
+            {
+                float dd = d * 0.34f;
+                using (SolidBrush db = new SolidBrush(Theme.Alpha(Theme.Blend(Theme.Green, Color.Black, 0.55f), (int)(255 * (pos - 0.5f) * 2))))
+                    g.FillEllipse(db, k.X + (d - dd) / 2, k.Y + (d - dd) / 2, dd, dd);
+            }
         }
 
         protected override void Dispose(bool disposing) { if (disposing) anim.Dispose(); base.Dispose(disposing); }
@@ -106,14 +115,31 @@ namespace Tunex
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics; Theme.Smooth(g);
-            // GlassWise: круглая кнопка; главное действие — сплошной акцент, остальные — серая заливка без рамки
-            Color bg = Primary ? Theme.Accent : Theme.Button;
-            if (!Enabled) bg = Theme.Alpha(bg, Math.Max(16, bg.A * 2 / 5));
-            else if (down) bg = Primary ? Theme.Blend(bg, Color.Black, 0.12f) : Theme.Alpha(bg, Math.Min(255, bg.A + 30));
-            else if (hover) bg = Primary ? Theme.Blend(bg, Color.White, 0.10f) : Theme.Alpha(bg, Math.Min(255, bg.A + 16));
+            // «Графит»: кнопка со скруглением 8 px; главная — тёмно-зелёный переход с кромкой цвета акцента
             RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            Theme.FillRound(g, bg, r, r.Height / 2);
-            Color fg = !Enabled ? Theme.Text3 : Primary ? Theme.OnAccent : Theme.Text;
+            float rad = Theme.ButtonRadius;
+            if (Primary)
+            {
+                Color top = Theme.Blend(Theme.AccentDeep, Theme.Accent, Theme.Dark ? 0.22f : 0.08f), bottom = Theme.AccentDeep;
+                if (hover && Enabled) { top = Theme.Blend(top, Theme.Accent, 0.15f); bottom = Theme.Blend(bottom, Theme.Accent, 0.12f); }
+                if (down && Enabled) { top = Theme.Blend(top, Color.Black, 0.1f); bottom = Theme.Blend(bottom, Color.Black, 0.1f); }
+                using (GraphicsPath p = Theme.RoundPath(r, rad))
+                using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2), top, bottom, 90f))
+                {
+                    if (!Enabled) { lb.LinearColors = new Color[] { Theme.Alpha(top, 90), Theme.Alpha(bottom, 90) }; }
+                    g.FillPath(lb, p);
+                }
+                Theme.DrawRound(g, Theme.Alpha(Theme.Accent, Enabled ? (Theme.Dark ? 150 : 0) : 50), r, rad, 1f);
+            }
+            else
+            {
+                Color bg = Theme.Button;
+                if (!Enabled) bg = Theme.Alpha(bg, Math.Max(16, bg.A * 2 / 5));
+                else if (down) bg = Theme.Blend(bg, Theme.Dark ? Color.Black : Color.Black, 0.08f);
+                else if (hover) bg = Theme.CardHover;
+                Theme.FillRound(g, bg, r, rad);
+            }
+            Color fg = !Enabled ? Theme.Text3 : Primary ? Color.White : Theme.Text;
             if (Glyph != null)
             {
                 int tw = Theme.Measure(Text, Font).Width;
@@ -163,7 +189,7 @@ namespace Tunex
         {
             Graphics g = e.Graphics; Theme.Smooth(g);
             RectangleF r = new RectangleF(0, 0, Width - 1, Height - 1);
-            Theme.FillRound(g, Theme.Alpha(Tint, 40), r, r.Height / 2);
+            Theme.FillRound(g, Theme.Alpha(Tint, 36), r, Theme.Sf(6));
             Theme.DrawText(g, Text, Font, Tint, ClientRectangle, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
     }
@@ -338,6 +364,7 @@ namespace Tunex
     class SettingRow : RowBase
     {
         public string Title, Description;
+        public bool Full;   // показывать описание целиком; иначе — только первое предложение
         public Color DescriptionColor = Theme.Text2;
         public Control Accessory;
         public readonly List<Badge> Badges = new List<Badge>();
@@ -362,11 +389,27 @@ namespace Tunex
             return Math.Max(Theme.S(80), width - TextLeft - Pad - rw);
         }
 
+        // Первое предложение описания: остальное — в подсказках и окнах подробностей
+        string Desc { get { return Full ? Description : Brief(Description); } }
+
+        public static string Brief(string d)
+        {
+            if (string.IsNullOrEmpty(d)) return d;
+            int cut = -1;
+            for (int i = 1; i < d.Length - 1; i++)
+            {
+                char c = d[i];
+                if (c == '\n') { cut = i; break; }
+                if ((c == '.' || c == '!' || c == '?') && d[i + 1] == ' ' && !(i >= 2 && d[i - 2] == ' ' && char.IsLower(d[i - 1]))) { cut = c == '.' ? i : i + 1; break; }
+            }
+            return cut > 0 ? d.Substring(0, cut).TrimEnd() : d.TrimEnd('.');
+        }
+
         public override int MeasureHeight(int width)
         {
             int tw = TextWidth(width);
             int h = Pad + Theme.Measure(Title, TitleFont, tw).Height;
-            if (!string.IsNullOrEmpty(Description)) h += Theme.S(4) + Theme.Measure(Description, Theme.FontSmall, tw).Height;
+            if (!string.IsNullOrEmpty(Desc)) h += Theme.S(4) + Theme.Measure(Desc, Theme.FontSmall, tw).Height;
             h += Pad;
             int min = Theme.S(56);
             if (Accessory != null) min = Math.Max(min, Accessory.Height + Theme.S(24));
@@ -384,7 +427,8 @@ namespace Tunex
             Graphics g = e.Graphics; Theme.Smooth(g);
             int tw = TextWidth(Width);
             int th = Theme.Measure(Title, TitleFont, tw).Height;
-            int dh = string.IsNullOrEmpty(Description) ? 0 : Theme.S(3) + Theme.Measure(Description, Theme.FontSmall, tw).Height;
+            string desc = Desc;
+            int dh = string.IsNullOrEmpty(desc) ? 0 : Theme.S(3) + Theme.Measure(desc, Theme.FontSmall, tw).Height;
             int y = (Height - th - dh) / 2;
 
             if (modified)
@@ -411,7 +455,7 @@ namespace Tunex
             }
 
             if (dh > 0)
-                Theme.DrawText(g, Description, Theme.FontSmall, DescriptionColor, new Rectangle(TextLeft, y + th + Theme.S(3), tw, dh), TextFormatFlags.WordBreak);
+                Theme.DrawText(g, desc, Theme.FontSmall, DescriptionColor, new Rectangle(TextLeft, y + th + Theme.S(3), tw, dh), TextFormatFlags.WordBreak);
         }
     }
 
@@ -419,6 +463,7 @@ namespace Tunex
     {
         readonly List<RowBase> rows = new List<RowBase>();
         public string Footer;
+        public bool ShowFooter;   // пояснения внизу карточки скрыты — меньше текста
         public Color BorderColor = Theme.CardEdge;
         int footerTop = -1, lastWidth = -1;
 
@@ -458,7 +503,7 @@ namespace Tunex
                 if (i < vis.Count - 1) { separators.Add(y); y += 1; }
             }
             footerTop = -1;
-            if (!string.IsNullOrEmpty(Footer))
+            if (ShowFooter && !string.IsNullOrEmpty(Footer))
             {
                 separators.Add(y);
                 footerTop = y + Theme.S(14);
@@ -480,8 +525,8 @@ namespace Tunex
         {
             Graphics g = e.Graphics; Theme.Smooth(g);
             RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            Theme.FillRound(g, Theme.Card, r, Theme.Sf(14));
-            Theme.DrawRound(g, BorderColor, r, Theme.Sf(14), 1f);
+            Theme.PaintCard(g, r, Theme.CardRadius);
+            if (BorderColor != Theme.CardEdge) Theme.DrawRound(g, BorderColor, r, Theme.CardRadius, 1f);
             // Тонкие разделители с отступом слева, как в gw-list
             using (Pen sep = new Pen(Theme.Border))
                 foreach (int y in separators) g.DrawLine(sep, Theme.S(18), y, Width - 2, y);
@@ -572,7 +617,7 @@ namespace Tunex
             if (items.Count == 0) return;
             int total = items[items.Count - 1].Bounds.Right + Theme.S(2);
             RectangleF strip = new RectangleF(0, 0, total, Height - 0.5f);
-            Theme.FillRound(g, Theme.CardInner, strip, Theme.Sf(10));
+            Theme.FillRound(g, Theme.Dark ? Theme.Field : Theme.CardInner, strip, Theme.Sf(9));
             for (int i = 0; i < items.Count; i++)
             {
                 Item it = items[i];
@@ -581,10 +626,9 @@ namespace Tunex
                 RectangleF b = new RectangleF(it.Bounds.X, it.Bounds.Y, it.Bounds.Width, it.Bounds.Height);
                 if (sel)
                 {
-                    // Белый бегунок выбранного пункта с лёгкой тенью
-                    using (GraphicsPath sp = Theme.RoundPath(new RectangleF(b.X, b.Y + Theme.Sf(1), b.Width, b.Height), Theme.Sf(8)))
-                    using (SolidBrush sb = new SolidBrush(Color.FromArgb(Theme.Dark ? 60 : 22, 0, 0, 0))) g.FillPath(sb, sp);
-                    Theme.FillRound(g, Theme.Dark ? Theme.Seg : Color.White, b, Theme.Sf(8));
+                    // Выбранный пункт — мягкий акцент с кромкой, как переключатель «Выкл / Вкл»
+                    Theme.FillRound(g, Theme.Alpha(Theme.Accent, Theme.Dark ? 34 : 30), b, Theme.Sf(7));
+                    Theme.DrawRound(g, Theme.Alpha(Theme.Accent, 170), new RectangleF(b.X + 0.5f, b.Y + 0.5f, b.Width - 1, b.Height - 1), Theme.Sf(7), 1f);
                 }
                 else if (i == hover)
                     Theme.FillRound(g, Theme.CardInner, b, Theme.Sf(8));
@@ -601,7 +645,8 @@ namespace Tunex
         public Control Accessory;
         public PageHeader(string glyph, string title, string subtitle, Control right)
         {
-            Glyph = glyph; Title = title; Subtitle = subtitle; Accessory = right;
+            // Подзаголовки убраны: заголовок страницы — одно слово, без пояснений
+            Glyph = glyph; Title = title; Subtitle = null; Accessory = right;
             if (right != null) Controls.Add(right);
             Height = Theme.S(60);
         }
@@ -637,7 +682,7 @@ namespace Tunex
     // ---------------------------------------------------------------- Страница (вертикальный стек с прокруткой)
     class Page : FlowLayoutPanel
     {
-        public const int MaxContentWidth = 1500;
+        public const int MaxContentWidth = 1240;
 
         public Page()
         {
@@ -663,7 +708,7 @@ namespace Tunex
         }
 
         // Фон со свечением привязан к окну, а не к содержимому: при прокрутке перерисовываем всё
-        protected override void OnPaintBackground(PaintEventArgs e) { Theme.PaintBackdrop(e.Graphics, this, ClientRectangle); }
+        protected override void OnPaintBackground(PaintEventArgs e) { Theme.PaintBackdrop(e.Graphics, this, e.ClipRectangle); }
 
         protected override void WndProc(ref Message m)
         {
@@ -695,18 +740,35 @@ namespace Tunex
 
         public void FitWidths()
         {
+            // На большом экране содержимое по центру и не шире MaxContentWidth — карточки не растягиваются
+            int side = Math.Max(Theme.S(26), (ClientSize.Width - Theme.S(MaxContentWidth)) / 2);
+            if (Padding.Left != side) Padding = new Padding(side, Padding.Top, Math.Max(Theme.S(22), side - Theme.S(4)), Padding.Bottom);
             int w = ContentWidth;
             if (w <= 0) return;
             foreach (Control c in Controls) if (c.Width != w) c.Width = w;
         }
 
-        protected override void OnClientSizeChanged(EventArgs e) { base.OnClientSizeChanged(e); FitWidths(); }
+        // Свечение фона привязано к размеру окна — после изменения размера перерисовать всё, иначе остаётся шов
+        protected override void OnClientSizeChanged(EventArgs e) { base.OnClientSizeChanged(e); FitWidths(); Invalidate(true); }
 
         // Не прыгать к элементу с фокусом при переключении страниц
         protected override Point ScrollToControl(Control activeControl) { return DisplayRectangle.Location; }
 
         public virtual void OnShow() { }
         public virtual void OnTick() { }
+
+        // Заголовок раздела меню и вкладки под ним: «Перед игрой» → Разгрузка · Пинг · …
+        protected JumpBar AddNavHeader(string pageKey, Control accessory)
+        {
+            Nav.Group gr = Nav.Of(pageKey);
+            Add(new PageHeader(null, gr.Title, null, accessory));
+            JumpBar tabs = Add(new JumpBar());
+            for (int i = 0; i < gr.Pages.Length; i++) tabs.Add(gr.Pages[i], null, gr.Labels[i]);
+            tabs.Selected = pageKey;
+            tabs.Jump += delegate(string k) { App.Form.Navigate(k); };
+            tabs.Margin = new Padding(0, Theme.S(2), 0, Theme.S(18));
+            return tabs;
+        }
     }
 
     // ---------------------------------------------------------------- Плитка мониторинга
@@ -726,7 +788,7 @@ namespace Tunex
         {
             Graphics g = e.Graphics; Theme.Smooth(g);
             RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            Theme.PaintCard(g, r, Theme.Sf(14));
+            Theme.PaintCard(g, r, Theme.CardRadius);
             int p = Theme.S(14);
             using (SolidBrush lb = new SolidBrush(LineColor)) g.FillEllipse(lb, p, p + Theme.S(8), Theme.S(7), Theme.S(7));
             Theme.DrawText(g, Theme.Track(Title), Theme.FontLabel, Theme.Text2, new Rectangle(p + Theme.S(14), p, Width - p * 2 - Theme.S(30), Theme.S(22)), TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
@@ -829,8 +891,8 @@ namespace Tunex
         {
             Graphics g = e.Graphics; Theme.Smooth(g);
             RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            Theme.FillRound(g, Theme.Pop, r, Theme.Sf(14));
-            Theme.DrawRound(g, Theme.Frame, r, Theme.Sf(14), 1f);
+            Theme.FillRound(g, Theme.Pop, r, Theme.CardRadius);
+            Theme.DrawRound(g, Theme.Frame, r, Theme.CardRadius, 1f);
             float d = Theme.Sf(8);
             using (SolidBrush b = new SolidBrush(Tint)) g.FillEllipse(b, Theme.Sf(16), (Height - d) / 2f, d, d);
             Theme.DrawText(g, Text, Font, Theme.Text, new Rectangle(Theme.S(34), Theme.S(13), Width - Theme.S(48), Height - Theme.S(22)), TextFormatFlags.WordBreak);

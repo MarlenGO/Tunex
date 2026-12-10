@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Text;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -98,6 +98,7 @@ namespace Tunex
         readonly FlatButton benchBtn;
         readonly StatTile cpu, gpu, ram, vram;
         SettingRow sourcesRow;
+        SectionLabel checkLabel;
         bool hwShown;
 
         public HomePage()
@@ -123,10 +124,10 @@ namespace Tunex
             vram = new StatTile(Icons.Chip, "Видеопамять", Theme.Orange);
             tiles.AddTile(cpu); tiles.AddTile(gpu); tiles.AddTile(ram); tiles.AddTile(vram);
 
-            Add(new SectionLabel("Что можно улучшить"));
+            checkLabel = Add(new SectionLabel("Что можно улучшить"));
             checkCard = Add(new Card());
-            Add(new SectionLabel("Этот компьютер"));
-            infoCard = Add(new Card());
+            // Характеристики — в «Оценке ПК», на главной не повторяем
+            infoCard = new Card();
         }
 
         public override void OnShow()
@@ -145,7 +146,7 @@ namespace Tunex
             if (last == null)
             {
                 benchRow.Title = "Проверьте производительность ПК";
-                benchRow.Description = "Займёт около 20 секунд. Узнаете, на что способен компьютер в играх, и сможете сравнить результат до и после настройки.";
+                benchRow.Description = "Около 20 секунд";
                 benchBtn.Text = "Запустить проверку";
             }
             else
@@ -343,8 +344,8 @@ namespace Tunex
             if (!SysInfo.IsAdmin)
                 Check(checkCard, Icons.Shield, Theme.Text2, "Программа запущена без прав администратора", "Часть настроек будет недоступна.", "Перезапустить", delegate { App.Form.RestartAsAdmin(); });
 
-            if (issues == 0)
-                Check(checkCard, Icons.Check, Theme.Green, "Всё в порядке", "Частых проблем не нашлось.", null, null);
+            // Проблем нет — блок не показываем вовсе
+            checkCard.Visible = checkLabel.Visible = checkCard.Rows.Count > 0;
             checkCard.ResumeLayout();
             checkCard.Relayout();
         }
@@ -374,94 +375,287 @@ namespace Tunex
         }
     }
 
-    // ---------------------------------------------------------------- Оптимизация: все настройки ПК на одной странице
+    // ---------------------------------------------------------------- Оптимизация: плитки сверху, под ними все настройки ПК и игры
+    // Заголовок открытого раздела: стрелка «назад» и название
+    class BackHeader : BufferedControl
+    {
+        public event Action Back;
+        bool hover;
+        public BackHeader(string title) { Text = title; Height = Theme.S(44); }
+        Rectangle Btn { get { return new Rectangle(0, (Height - Theme.S(36)) / 2, Theme.S(36), Theme.S(36)); } }
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); bool h = Btn.Contains(e.Location); if (h != hover) { hover = h; Invalidate(); } Cursor = h ? Cursors.Hand : Cursors.Default; }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
+        protected override void OnMouseClick(MouseEventArgs e) { base.OnMouseClick(e); if (Btn.Contains(e.Location) && Back != null) Back(); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics; Theme.Smooth(g);
+            Rectangle b = Btn;
+            Theme.FillRound(g, hover ? Theme.CardHover : Theme.Button, new RectangleF(b.X, b.Y, b.Width, b.Height), Theme.ButtonRadius);
+            Theme.Glyph(g, Icons.Back, Theme.FontIconSmall, Theme.Text, b);
+            Theme.DrawText(g, Text, Theme.FontTitle, Theme.Text, new Rectangle(b.Right + Theme.S(14), 0, Width - b.Right - Theme.S(14), Height), TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        }
+    }
+
     class OptimizePage : Page
     {
-        public static readonly string[] Sections = { "power", "game", "system", "net" };
+        // Ключи разделов страницы; бывшие отдельные разделы («Игры») открывают нужное место здесь
+        public static readonly string[] Sections = { "power", "game", "system", "memory", "net", "games" };
         readonly List<TweakGrid> grids = new List<TweakGrid>();
+        readonly Dictionary<string, TweakGrid> catGrids = new Dictionary<string, TweakGrid>();
         readonly Dictionary<string, Control> anchors = new Dictionary<string, Control>();
-        readonly Card plans;
+        readonly List<Control> gameControls = new List<Control>();
+        readonly Dictionary<string, HeroTile> tiles = new Dictionary<string, HeroTile>();
+        Card plans;
+        TileBoard board;
+
+        readonly Dictionary<string, List<Control>> sections = new Dictionary<string, List<Control>>();
+        readonly List<Control> overview = new List<Control>();
+        string open;   // открытый раздел; null — плитки
 
         public OptimizePage()
         {
-            Add(new PageHeader(Icons.Speed, "Оптимизация", null, null));
-            if (!SysInfo.IsAdmin) Add(App.AdminCard());
-            JumpBar bar = Add(new JumpBar());
-            bar.Add("power", Icons.Power, "Электропитание");
-            bar.Add("game", Icons.Game, "Игры и графика");
-            bar.Add("system", Icons.System, "Система");
-            bar.Add("net", Icons.Network, "Сеть");
-            bar.Jump += JumpTo;
+            overview.Add(Add(new PageHeader(Icons.Speed, "Оптимизация", null, null)));
+            if (!SysInfo.IsAdmin) overview.Add(Add(App.AdminCard()));
 
-            // Электропитание
-            Heading("power", Icons.Power, "Электропитание", "схема питания и энергосбережение");
-            plans = Add(new Card());
-            Grid("power", "Энергосбережение", "Действует на текущую схему питания, когда компьютер работает от розетки.");
+            board = Add(new TileBoard());
+            overview.Add(board);
+            Tile("power", TileArt.Chip, "Электропитание");
+            Tile("game", TileArt.Fan, "Игры и графика");
+            Tile("system", TileArt.Switches, "Система");
+            Tile("memory", TileArt.Ram, "Память");
+            Tile("net", TileArt.Ports, "Сеть");
+            Tile("games", TileArt.Pulse, "Мои игры");
 
-            // Игры и графика
-            Heading("game", Icons.Game, "Игры и графика", "функции Windows для игр, видеокарта, мышь");
-            Grid("game", "Настройки для игр", null);
-
-            // Система
-            Heading("system", Icons.System, "Система", "фоновые службы, реклама, память");
-            Grid("system", "Настройки Windows", null);
-            Card c = Add(new Card());
-            Action(c, Icons.Memory, "Очистить оперативную память", "Убирает из памяти кэш старых файлов. Программы не закрываются. Полезно перед игрой, если памяти мало.",
-                "Очистить", delegate(FlatButton btn)
-                {
-                    if (!SysInfo.IsAdmin) { App.Error("Нужны права администратора"); return; }
-                    Background(btn, delegate
+            // Каждый раздел — отдельный экран: «Открыть» на плитке показывает только его
+            Section("power", "Электропитание", delegate
+            {
+                plans = Add(new Card());
+                Grid("power", "Энергосбережение");
+            });
+            Section("game", "Игры и графика", delegate
+            {
+                Grid("game", null);
+                Card sc = Add(new Card());
+                Action(sc, Icons.Delete, "Очистить кэш шейдеров", "Помогает от фризов после обновления драйвера видеокарты.",
+                    "Очистить", delegate(FlatButton btn)
                     {
-                        long freed; string err = MemoryTools.Clean(out freed);
-                        return err != null ? "!" + err : "Память очищена: освобождено " + (freed >> 20) + " МБ";
+                        Background(btn, delegate { return "Кэш шейдеров очищен: " + (Maintenance.ClearShaderCache() >> 20) + " МБ"; });
                     });
-                });
-            Action(c, Icons.Delete, "Очистить кэш шейдеров", "Помогает от фризов после обновления драйвера видеокарты. Первый запуск игр после этого будет чуть дольше.",
-                "Очистить", delegate(FlatButton btn)
-                {
-                    Background(btn, delegate { return "Кэш шейдеров очищен: " + (Maintenance.ClearShaderCache() >> 20) + " МБ"; });
-                });
-
-            // Сеть
-            Heading("net", Icons.Network, "Сеть", "стабильный пинг без лишних задержек");
-            Grid("net", "Настройки сети", "Помогают от скачков пинга. Сам пинг до сервера зависит от провайдера и расстояния — его программа не изменит.");
-            Card n = Add(new Card());
-            Action(n, Icons.Refresh, "Сбросить DNS-кэш", "Помогает, если сайт или лаунчер игры перестал открываться, а у других всё работает.",
-                "Сбросить", delegate(FlatButton btn) { Background(btn, delegate { return NetTools.FlushDns() ? "DNS-кэш сброшен" : "!Не удалось сбросить DNS-кэш"; }); });
+            });
+            Section("system", "Система", delegate { Grid("system", null); });
+            Section("memory", "Память", delegate
+            {
+                Card c = Add(new Card());
+                Action(c, Icons.Memory, "Очистить оперативную память", "Программы не закрываются.",
+                    "Очистить", delegate(FlatButton btn)
+                    {
+                        if (!SysInfo.IsAdmin) { App.Error("Нужны права администратора"); return; }
+                        Background(btn, delegate
+                        {
+                            long freed; string err = MemoryTools.Clean(out freed);
+                            return err != null ? "!" + err : "Память очищена: освобождено " + (freed >> 20) + " МБ";
+                        });
+                    });
+            });
+            Section("net", "Сеть", delegate
+            {
+                Grid("net", null);
+                Card n = Add(new Card());
+                Action(n, Icons.Refresh, "Сбросить DNS-кэш", "Если сайт или лаунчер перестал открываться.",
+                    "Сбросить", delegate(FlatButton btn) { Background(btn, delegate { return NetTools.FlushDns() ? "DNS-кэш сброшен" : "!Не удалось сбросить DNS-кэш"; }); });
+            });
+            // Мои игры — последним, чтобы список можно было пересобирать в конце страницы
+            Section("games", "Мои игры", null);
+            BuildGames();
+            ShowSection(null);
         }
 
-        void Heading(string key, string glyph, string title, string subtitle)
+        void Tile(string key, TileArt art, string title)
         {
-            SectionHeading h = new SectionHeading(glyph, title, subtitle);
-            h.Number = (anchors.Count + 1).ToString("00");
-            Add(h);
-            h.Margin = new Padding(0, Theme.S(14), 0, Theme.S(8));
+            HeroTile t = board.Add(new HeroTile(art, title, "Открыть"));
+            string k = key;
+            t.Open.Click += delegate { JumpTo(k); };
+            tiles[key] = t;
+        }
+
+        // Раздел: заголовок со стрелкой «назад» и всё, что добавлено в build
+        void Section(string key, string title, Action build)
+        {
+            HashSet<Control> before = new HashSet<Control>();
+            foreach (Control c in Controls) before.Add(c);
+            BackHeader h = Add(new BackHeader(title));
+            h.Back += delegate { ShowSection(null); };
             anchors[key] = h;
+            if (build != null) build();
+            List<Control> list = new List<Control>();
+            foreach (Control c in Controls) if (!before.Contains(c) && c.Height > 0 && !(c is BufferedControl && c.Controls.Count == 0 && c.GetType() == typeof(BufferedControl))) list.Add(c);
+            sections[key] = list;
         }
 
-        void Grid(string cat, string title, string subtitle)
+        void ShowSection(string key)
         {
-            TweakGrid g = Add(new TweakGrid(title, subtitle));
+            open = key != null && sections.ContainsKey(key) ? key : null;
+            SuspendLayout();
+            foreach (Control c in overview) c.Visible = open == null;
+            foreach (KeyValuePair<string, List<Control>> kv in sections)
+                foreach (Control c in kv.Value) c.Visible = kv.Key == open;
+            foreach (Control c in gameControls) c.Visible = open == "games";
+            ResumeLayout();
+            AutoScrollPosition = new Point(0, 0);
+            Invalidate(true);
+        }
+
+        void Grid(string cat, string title)
+        {
+            TweakGrid g = Add(new TweakGrid(title, null));
             List<Tweak> list = Catalog.InCategory(cat);
             foreach (Recommend r in new Recommend[] { Recommend.All, Recommend.Some, Recommend.Optional })
                 foreach (Tweak t in list) if (t.Rec == r) g.AddTweak(t);
             grids.Add(g);
+            catGrids[cat] = g;
+        }
+
+        // ---- Мои игры: «Во время игры» и список игр с настройками запуска
+        TweakGrid session;
+        readonly List<TweakGrid> gameGrids = new List<TweakGrid>();
+
+        void BuildGames()
+        {
+            SuspendLayout();
+            foreach (Control old in gameControls) { Controls.Remove(old); old.Dispose(); }
+            gameControls.Clear();
+            gameGrids.Clear();
+
+            Card addCard = GameAdd(new Card());
+            FlatButton add = new FlatButton("Добавить игру", true, Icons.Add);
+            add.Click += delegate { AddGame(); };
+            SettingRow ar = addCard.Add(new SettingRow("Добавьте свои игры", "Файл игры .exe", add));
+            ar.Glyph = Icons.Library; ar.GlyphColor = Theme.Accent;
+
+            session = GameAdd(new TweakGrid("Во время игры", null));
+            foreach (Tweak t in Catalog.InCategory("session")) session.AddTweak(t);
+
+            foreach (string exe in App.Manager.State.Games)
+            {
+                IconButton del = new IconButton(Icons.Delete, Theme.S(34));
+                string path = exe;
+                del.Click += delegate { RemoveGame(path); };
+                TweakGrid g = GameAdd(new TweakGrid(Path.GetFileNameWithoutExtension(exe) + (File.Exists(exe) ? "" : "  (файл не найден)"), null));
+                g.Margin = new Padding(0, Theme.S(10), 0, Theme.S(12));
+                g.Accessory = del;
+                foreach (string kind in new string[] { "game.gpu", "game.prio", "game.fso" }) g.AddTweak(Catalog.GameTweak(kind, exe));
+                gameGrids.Add(g);
+            }
+            foreach (Control c in gameControls) c.Visible = open == "games";
+            ResumeLayout();
+            FitWidths();
+            UpdateTiles();
+        }
+
+        T GameAdd<T>(T c) where T : Control { Add(c); gameControls.Add(c); return c; }
+
+        void AddGame()
+        {
+            using (OpenFileDialog d = new OpenFileDialog())
+            {
+                d.Filter = "Игра (*.exe)|*.exe"; d.Title = "Выберите файл игры";
+                if (d.ShowDialog(App.Form) != DialogResult.OK) return;
+                List<string> games = App.Manager.State.Games;
+                foreach (string g in games) if (string.Equals(g, d.FileName, StringComparison.OrdinalIgnoreCase)) return;
+                games.Add(d.FileName);
+                App.Manager.State.Save();
+                BuildGames();
+            }
+        }
+
+        void RemoveGame(string exe)
+        {
+            if (!DarkDialog.Ask(App.Form, "Убрать игру из списка?", Path.GetFileName(exe) + "\nНастройки, включённые для неё, будут сброшены.", "Убрать", "Отмена")) return;
+            List<string> errors = new List<string>();
+            foreach (string kind in new string[] { "game.gpu", "game.fso", "game.prio" })
+            {
+                Tweak t = Catalog.GameTweak(kind, exe);
+                bool on = false; try { on = t.ReadEnabled(); } catch { }
+                if (on) { string err = App.Manager.ApplyToggleNow(t, false); if (err != null) errors.Add(t.Title + ": " + err); }
+            }
+            App.Manager.State.Games.Remove(exe);
+            App.Manager.State.Save();
+            App.ShowErrors(errors, null);
+            BuildGames();
         }
 
         // Прокрутить к разделу
-        public void JumpTo(string key)
-        {
-            Control c;
-            if (!anchors.TryGetValue(key, out c)) return;
-            PerformLayout();
-            int y = c.Top - AutoScrollPosition.Y - Theme.S(6);
-            AutoScrollPosition = new Point(0, Math.Max(0, y));
-        }
+        public void JumpTo(string key) { ShowSection(key); }
+        public bool InSection { get { return open != null; } }
 
         public override void OnShow()
         {
             BuildPlans();
             foreach (TweakGrid g in grids) g.SyncAll();
+            if (session != null) session.SyncAll();
+            foreach (TweakGrid g in gameGrids) g.SyncAll();
+            UpdateTiles();
+        }
+
+        // Плитки берут уже прочитанные состояния переключателей — раз в секунду это ничего не стоит
+        public override void OnTick() { UpdateTiles(); }
+
+        void UpdateTiles()
+        {
+            if (tiles.Count == 0) return;
+            foreach (string cat in new string[] { "power", "game", "system", "net" })
+            {
+                TweakGrid g; HeroTile t;
+                if (!catGrids.TryGetValue(cat, out g) || !tiles.TryGetValue(cat, out t)) continue;
+                int on = 0, total = 0; g.Count(ref on, ref total);
+                t.Badge = total > 0 ? on + " / " + total : null;
+                t.States.Clear(); g.States(t.States);
+                t.Chip = total > 0 && on == total ? "Всё включено" : null;
+                t.ChipColor = Theme.Green;
+            }
+
+            HeroTile mem;
+            if (tiles.TryGetValue("memory", out mem))
+            {
+                Native.MEMORYSTATUSEX m = new Native.MEMORYSTATUSEX();
+                if (Native.GlobalMemoryStatusEx(m) && m.ullTotalPhys > 0)
+                {
+                    double gb = m.ullTotalPhys / 1073741824.0;
+                    mem.Stat = Math.Round(gb) + " ГБ";
+                    mem.StatSub = "Занято " + m.dwMemoryLoad + "%" + (SysInfo.Ram.Count > 0 ? " · " + RamSpeed() : "");
+                    bool tight = m.dwMemoryLoad >= 85;
+                    mem.Chip = tight ? "Мало свободной" : "Норма";
+                    mem.ChipColor = tight ? Theme.Orange : Theme.Green;
+                }
+            }
+
+            HeroTile games;
+            if (tiles.TryGetValue("games", out games))
+            {
+                int n = App.Manager.State.Games.Count;
+                int on = 0, total = 0;
+                if (session != null) session.Count(ref on, ref total);
+                games.Badge = n == 0 ? "Нет игр" : n + " " + Plural(n, "игра", "игры", "игр");
+                games.Chip = MainForm.RunningGame != null ? "Идёт игра" : null;
+                games.ChipColor = Theme.Green;
+                games.Stat = null;
+            }
+            board.RefreshTiles();
+        }
+
+        static string RamSpeed()
+        {
+            int speed = 0;
+            foreach (RamModule r in SysInfo.Ram) speed = Math.Max(speed, r.Configured > 0 ? r.Configured : r.Speed);
+            return speed > 0 ? speed + " МГц" : SysInfo.Ram.Count + " шт.";
+        }
+
+        static string Plural(int n, string one, string few, string many)
+        {
+            int m10 = n % 10, m100 = n % 100;
+            if (m10 == 1 && m100 != 11) return one;
+            if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+            return many;
         }
 
         static SettingRow Action(Card c, string glyph, string title, string desc, string button, Action<FlatButton> run)
@@ -567,82 +761,6 @@ namespace Tunex
         }
     }
 
-    // ---------------------------------------------------------------- Игры
-    class GamesPage : Page
-    {
-        readonly List<TweakGrid> grids = new List<TweakGrid>();
-
-        public GamesPage() { Rebuild(); }
-
-        void Rebuild()
-        {
-            SuspendLayout();
-            Clear();
-            grids.Clear();
-            FlatButton add = new FlatButton("Добавить игру", true, Icons.Add);
-            add.Click += delegate { AddGame(); };
-            Add(new PageHeader(Icons.Library, "Игры", "Добавьте свои игры: Tunex настроит их запуск и поможет, пока вы играете.", add));
-            if (!SysInfo.IsAdmin) Add(App.AdminCard());
-
-            TweakGrid session = Add(new TweakGrid("Во время игры", "Срабатывает, когда запущена игра из списка ниже."));
-            foreach (Tweak t in Catalog.InCategory("session")) session.AddTweak(t);
-            grids.Add(session);
-
-            List<string> games = App.Manager.State.Games;
-            if (games.Count == 0)
-            {
-                Card c = Add(new Card());
-                SettingRow r = c.Add(new SettingRow("Пока нет игр",
-                    "Нажмите «Добавить игру» и выберите файл игры (.exe). Для Steam он обычно лежит в папке steamapps\\common\\<игра>.", null));
-                r.Glyph = Icons.Game; r.GlyphColor = Theme.Text2;
-            }
-            foreach (string exe in games)
-            {
-                IconButton del = new IconButton(Icons.Delete, Theme.S(34));
-                string path = exe;
-                del.Click += delegate { RemoveGame(path); };
-                TweakGrid g = Add(new TweakGrid(Path.GetFileNameWithoutExtension(exe), File.Exists(exe) ? exe : exe + "  (файл не найден)"));
-                g.Accessory = del;
-                foreach (string kind in new string[] { "game.gpu", "game.prio", "game.fso" }) g.AddTweak(Catalog.GameTweak(kind, exe));
-                grids.Add(g);
-            }
-            ResumeLayout();
-            FitWidths();
-        }
-
-        void AddGame()
-        {
-            using (OpenFileDialog d = new OpenFileDialog())
-            {
-                d.Filter = "Игра (*.exe)|*.exe"; d.Title = "Выберите файл игры";
-                if (d.ShowDialog(App.Form) != DialogResult.OK) return;
-                List<string> games = App.Manager.State.Games;
-                foreach (string g in games) if (string.Equals(g, d.FileName, StringComparison.OrdinalIgnoreCase)) return;
-                games.Add(d.FileName);
-                App.Manager.State.Save();
-                Rebuild();
-            }
-        }
-
-        void RemoveGame(string exe)
-        {
-            if (!DarkDialog.Ask(App.Form, "Убрать игру из списка?", Path.GetFileName(exe) + "\nНастройки, включённые для неё, будут сброшены.", "Убрать", "Отмена")) return;
-            List<string> errors = new List<string>();
-            foreach (string kind in new string[] { "game.gpu", "game.fso", "game.prio" })
-            {
-                Tweak t = Catalog.GameTweak(kind, exe);
-                bool on = false; try { on = t.ReadEnabled(); } catch { }
-                if (on) { string err = App.Manager.ApplyToggleNow(t, false); if (err != null) errors.Add(t.Title + ": " + err); }
-            }
-            App.Manager.State.Games.Remove(exe);
-            App.Manager.State.Save();
-            App.ShowErrors(errors, null);
-            Rebuild();
-        }
-
-        public override void OnShow() { foreach (TweakGrid g in grids) g.SyncAll(); }
-    }
-
     // ---------------------------------------------------------------- Экран
     class DisplayPage : Page
     {
@@ -658,7 +776,7 @@ namespace Tunex
             Clear();
             FlatButton refresh = new FlatButton("Обновить", false, Icons.Refresh);
             refresh.Click += delegate { Rebuild(); };
-            Add(new PageHeader(Icons.Display, "Экран", "Яркость, контраст, гамма и частота обновления для каждого монитора.", refresh));
+            AddNavHeader("display", refresh);
             monitors.Clear();
             monitors.AddRange(Displays.Enumerate(true));
             foreach (MonitorInfo m in monitors) AddMonitor(m);
@@ -777,7 +895,7 @@ namespace Tunex
     {
         public NvidiaPage()
         {
-            Add(new PageHeader(Icons.Chip, "NVIDIA", "Видеокарта, оверлеи и программы, которые работают рядом с игрой.", null));
+            AddNavHeader("nvidia", null);
         }
 
         bool built;
@@ -1509,12 +1627,12 @@ namespace Tunex
         {
             Add(new PageHeader(Icons.Palette, "Оформление", null, null));
 
-            // Тема «Стекло»: как в Windows, светлая или тёмная
+            // Тема «Графит»: тёмная (по умолчанию), светлая или как в Windows
             Add(new SectionLabel("Тема"));
             JumpBar modes = new JumpBar();
-            modes.Add("system", null, "Как в Windows");
-            modes.Add("light", null, "Светлая");
             modes.Add("dark", null, "Тёмная");
+            modes.Add("light", null, "Светлая");
+            modes.Add("system", null, "Как в Windows");
             modes.Selected = Theme.Mode;
             modes.Width = Theme.S(28) * 3 + Theme.S(8) + Theme.Measure("Как в Windows", Theme.FontBodyBold).Width + Theme.Measure("Светлая", Theme.FontBodyBold).Width + Theme.Measure("Тёмная", Theme.FontBodyBold).Width;
             modes.Jump += delegate(string k) { if (k != Theme.Mode) App.Form.SetThemeMode(k); };
@@ -1580,9 +1698,9 @@ namespace Tunex
             {
                 Rectangle t = Tile(i);
                 RectangleF rf = new RectangleF(t.X + 0.5f, t.Y + 0.5f, t.Width - 1, t.Height - 1);
-                Theme.PaintCard(g, rf, Theme.Sf(14));
-                if (i == hover) Theme.FillRound(g, Theme.CardInner, rf, Theme.Sf(14));
-                if (i == sel) Theme.DrawRound(g, Theme.Accent, new RectangleF(rf.X + 0.5f, rf.Y + 0.5f, rf.Width - 1, rf.Height - 1), Theme.Sf(13.5f), Theme.Sf(2));
+                Theme.PaintCard(g, rf, Theme.CardRadius);
+                if (i == hover) Theme.FillRound(g, Theme.CardInner, rf, Theme.CardRadius);
+                if (i == sel) Theme.DrawRound(g, Theme.Accent, new RectangleF(rf.X + 0.5f, rf.Y + 0.5f, rf.Width - 1, rf.Height - 1), (Theme.CardRadius - 0.5f), Theme.Sf(2));
                 int p = Theme.S(14);
                 Rectangle sw = new Rectangle(t.X + p, t.Y + p, t.Width - p * 2, Theme.S(46));
                 if (i < 3)

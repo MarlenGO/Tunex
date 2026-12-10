@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -81,7 +81,7 @@ namespace Tunex
 
         public TitleBar(Form f)
         {
-            form = f; Height = Theme.S(40);
+            form = f; Height = Theme.S(52);
             Backup = new BackupButton();
             Backup.Click += delegate { App.Form.Navigate("backup"); };
             Controls.Add(Backup);
@@ -140,17 +140,16 @@ namespace Tunex
             ((MainForm)form).ToggleMaximize();
         }
 
-        protected override void OnPaintBackground(PaintEventArgs e) { Theme.PaintBackdrop(e.Graphics, this, ClientRectangle); }
+        protected override void OnPaintBackground(PaintEventArgs e) { Theme.PaintChrome(e.Graphics, ClientRectangle); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics; Theme.Smooth(g);
-            // Логотип — тот же рисунок, что и в app.ico
-            int x = Theme.S(20), ls = Theme.S(20);
+            // Логотип — тот же рисунок, что и в app.ico, и название заглавными буквами
+            int x = Theme.S(24), ls = Theme.S(22);
             Logo.Draw(g, new RectangleF(x, (Height - ls) / 2f, ls, ls));
             Theme.Smooth(g);
-            Theme.DrawText(g, Theme.Track(Theme.AppName), Theme.FontLogo, Theme.Text, new Rectangle(x + ls + Theme.S(10), 0, Theme.S(200), Height), TextFormatFlags.VerticalCenter);
-            using (Pen bp = new Pen(Theme.Border)) g.DrawLine(bp, 0, Height - 1, Width, Height - 1);
+            Theme.DrawText(g, "TUNEX", Theme.FontLogo, Theme.Text, new Rectangle(x + ls + Theme.S(10), 0, Theme.S(200), Height), TextFormatFlags.VerticalCenter);
 
             string[] glyphs = { Icons.Min, form.WindowState == FormWindowState.Maximized ? Icons.Restore : Icons.Max, Icons.Close };
             for (int i = 0; i < 3; i++)
@@ -162,106 +161,103 @@ namespace Tunex
         }
     }
 
-    // ---------------------------------------------------------------- Боковое меню
+    // ---------------------------------------------------------------- Разделы меню, внутри которых вкладки
+    static class Nav
+    {
+        public class Group
+        {
+            public string Key, Title, Last; public string[] Pages, Labels;
+            public Group(string key, string title, string[] pages, string[] labels) { Key = key; Title = title; Pages = pages; Labels = labels; }
+        }
+
+        public static readonly Group[] Groups = {
+            new Group("play", "Перед игрой", new string[] { "prep", "ping", "netload" }, new string[] { "Разгрузка", "Пинг", "Пинг под нагрузкой" }),
+            new Group("measure", "Замеры", new string[] { "fps", "lag" }, new string[] { "FPS", "Разбор лагов" }),
+            new Group("tools", "Инструменты", new string[] { "care", "boot", "mouse", "display", "nvidia" }, new string[] { "Очистка диска", "Автозагрузка", "Мышь", "Экран", "NVIDIA" }),
+        };
+
+        public static Group ByKey(string key) { foreach (Group g in Groups) if (g.Key == key) return g; return null; }
+        public static Group Of(string page) { foreach (Group g in Groups) if (Array.IndexOf(g.Pages, page) >= 0) return g; return null; }
+    }
+
+    // ---------------------------------------------------------------- Боковое меню: значок и подпись
     class NavItem : BufferedControl
     {
         public string Key, Glyph; public bool Active; bool hover;
         public NavItem(string key, string glyph, string text)
         {
-            Key = key; Glyph = glyph; Text = text; Height = Theme.S(48); Cursor = Cursors.Hand; Font = Theme.FontNav;
+            Key = key; Glyph = glyph; Text = text; Height = Theme.S(42); Cursor = Cursors.Hand; Font = Theme.FontBody;
         }
-        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); NavTip.ShowFor(this); }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); NavTip.HideFor(this); }
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics; Theme.Smooth(g);
-            int s = Theme.S(40);
-            RectangleF r = new RectangleF((Width - s) / 2f, (Height - s) / 2f, s, s);
-            // gw-nav: выбранный раздел — мягкий фон цвета акцента и значок тем же цветом
-            if (Active) Theme.FillRound(g, Theme.AccentSoft, r, Theme.Sf(10));
-            else if (hover) Theme.FillRound(g, Theme.CardInner, r, Theme.Sf(10));
+            RectangleF r = new RectangleF(Theme.Sf(12), Theme.Sf(3), Width - Theme.Sf(24), Height - Theme.Sf(6));
+            // Выбранный раздел — мягкий фон цвета акцента, значок и подпись тем же цветом
+            if (Active) Theme.FillRound(g, Theme.AccentSoft, r, Theme.ButtonRadius);
+            else if (hover) Theme.FillRound(g, Theme.CardInner, r, Theme.ButtonRadius);
             Color c = Active ? Theme.Accent : hover ? Theme.Text : Theme.Text2;
-            Theme.Glyph(g, Glyph, Theme.FontIconNav, c, Rectangle.Round(r));
+            int gx = (int)r.X + Theme.S(10);
+            Theme.Glyph(g, Glyph, Theme.FontIcon, c, new Rectangle(gx, 0, Theme.S(22), Height));
+            Theme.DrawText(g, Text, Active ? Theme.FontBodyBold : Theme.FontBody, Active ? Theme.Accent : hover ? Theme.Text : Theme.Text2,
+                new Rectangle(gx + Theme.S(32), 0, (int)r.Right - gx - Theme.S(36), Height), TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
-    }
-
-    // Подсказка с названием раздела справа от значка меню
-    static class NavTip
-    {
-        static ToolTip tip;
-        static Control owner;
-
-        static ToolTip Tip
-        {
-            get
-            {
-                if (tip != null) return tip;
-                tip = new ToolTip();
-                tip.OwnerDraw = true;
-                tip.UseAnimation = false; tip.UseFading = false;
-                tip.Popup += delegate(object s, PopupEventArgs e)
-                {
-                    Size t = Theme.Measure(tip.GetToolTip(e.AssociatedControl) ?? "", Theme.FontBodyBold);
-                    if (owner != null) t = Theme.Measure(owner.Text, Theme.FontBodyBold);
-                    e.ToolTipSize = new Size(t.Width + Theme.S(24), t.Height + Theme.S(14));
-                };
-                tip.Draw += delegate(object s, DrawToolTipEventArgs e)
-                {
-                    using (SolidBrush b = new SolidBrush(Theme.Pop)) e.Graphics.FillRectangle(b, e.Bounds);
-                    using (Pen p = new Pen(Theme.Frame)) e.Graphics.DrawRectangle(p, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
-                    TextRenderer.DrawText(e.Graphics, e.ToolTipText, Theme.FontBodyBold, e.Bounds, Theme.Text,
-                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-                };
-                return tip;
-            }
-        }
-
-        public static void ShowFor(Control c)
-        {
-            owner = c;
-            int h = Theme.Measure(c.Text, Theme.FontBodyBold).Height + Theme.S(14);
-            Tip.Show(c.Text, c, c.Width - Theme.S(4), (c.Height - h) / 2);
-        }
-
-        public static void HideFor(Control c) { if (tip != null) tip.Hide(c); if (owner == c) owner = null; }
     }
 
     class Sidebar : BufferedControl
     {
         public readonly List<NavItem> Items = new List<NavItem>();
+        readonly List<NavItem> bottom = new List<NavItem>();
         readonly List<int> separators = new List<int>();
         public event Action<string> Selected;
-        int y = Theme.S(8);
+        int y = Theme.S(10);
 
-        public Sidebar() { Width = Theme.S(64); BackColor = Theme.Sidebar; }
+        public Sidebar() { Width = Theme.S(212); BackColor = Theme.Sidebar; }
+
+        NavItem Make(string key, string glyph, string text)
+        {
+            NavItem n = new NavItem(key, glyph, text);
+            n.Click += delegate { if (Selected != null) Selected(n.Key); };
+            Items.Add(n); Controls.Add(n);
+            return n;
+        }
 
         public void AddItem(string key, string glyph, string text)
         {
-            NavItem n = new NavItem(key, glyph, text);
+            NavItem n = Make(key, glyph, text);
             n.SetBounds(0, y, Width, n.Height);
             n.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
-            n.Click += delegate { if (Selected != null) Selected(n.Key); };
-            Items.Add(n); Controls.Add(n);
             y += n.Height;
         }
 
+        // Пункты внизу меню (журнал, оформление, настройки) — прижаты к нижнему краю
+        public void AddBottomItem(string key, string glyph, string text) { bottom.Add(Make(key, glyph, text)); PerformLayout(); }
+
         public void AddSeparator() { separators.Add(y + Theme.S(6)); y += Theme.S(12); }
+
+        int BottomTop { get { return Height - Theme.S(34) - bottom.Count * Theme.S(42); } }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            int by = BottomTop;
+            foreach (NavItem n in bottom) { n.SetBounds(0, by, Width, n.Height); by += n.Height; }
+        }
 
         public void SetActive(string key) { foreach (NavItem n in Items) { n.Active = n.Key == key; n.Invalidate(); } }
 
-        protected override void OnPaintBackground(PaintEventArgs e)
-        {
-            Graphics g = e.Graphics;
-            Theme.PaintBackdrop(g, this, ClientRectangle);
-            using (Pen pen = new Pen(Theme.Border)) g.DrawLine(pen, Width - 1, 0, Width - 1, Height);
-        }
+        protected override void OnPaintBackground(PaintEventArgs e) { Theme.PaintChrome(e.Graphics, ClientRectangle); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             using (Pen pen = new Pen(Theme.Border))
-                foreach (int s in separators) e.Graphics.DrawLine(pen, Theme.S(16), s, Width - Theme.S(16), s);
-            Theme.DrawText(e.Graphics, "v" + Theme.Version, Theme.FontSmall, Theme.Text3,
-                new Rectangle(0, Height - Theme.S(30), Width, Theme.S(20)), TextFormatFlags.HorizontalCenter);
+            {
+                foreach (int s in separators) e.Graphics.DrawLine(pen, Theme.S(22), s, Width - Theme.S(22), s);
+                if (bottom.Count > 0) { int s = BottomTop - Theme.S(8); e.Graphics.DrawLine(pen, Theme.S(22), s, Width - Theme.S(22), s); }
+            }
+            Theme.DrawText(e.Graphics, "Версия " + Theme.Version, Theme.FontSmall, Theme.Text3,
+                new Rectangle(Theme.S(34), Height - Theme.S(28), Width - Theme.S(40), Theme.S(20)), TextFormatFlags.Left);
         }
     }
 
@@ -292,8 +288,8 @@ namespace Tunex
         {
             Graphics g = e.Graphics; Theme.Smooth(g);
             RectangleF r = new RectangleF(Theme.Sf(20), Theme.Sf(8), Width - Theme.Sf(40), Height - Theme.Sf(16));
-            Theme.FillRound(g, Theme.Pop, r, Theme.Sf(14));
-            Theme.DrawRound(g, Theme.Alpha(Theme.Accent, 110), r, Theme.Sf(14), 1f);
+            Theme.FillRound(g, Theme.Pop, r, Theme.CardRadius);
+            Theme.DrawRound(g, Theme.Alpha(Theme.Accent, 110), r, Theme.CardRadius, 1f);
             int x = Theme.S(40);
             Theme.DrawText(g, Info, Theme.FontBodyBold, Theme.Text, new Rectangle(x, Theme.S(18), CancelBtn.Left - x, Theme.S(22)), TextFormatFlags.EndEllipsis);
             Theme.DrawText(g, Sub, Theme.FontSmall, Theme.Text2, new Rectangle(x, Theme.S(41), CancelBtn.Left - x, Theme.S(20)), TextFormatFlags.EndEllipsis);
@@ -321,6 +317,12 @@ namespace Tunex
         {
             App.Form = this;
             App.Manager = new TweakManager(AppState.Load(), sensors);
+            // Новый дизайн: цвет акцента прежнего дизайна заменяется зелёным «Графита»
+            if (App.Manager.State.Design < Theme.Design)
+            {
+                App.Manager.State.Accent = null; App.Manager.State.Design = Theme.Design;
+                try { App.Manager.State.Save(); } catch { }
+            }
             Color accent;
             Theme.Accent = Theme.TryHex(App.Manager.State.Accent, out accent) ? accent : Color.Empty;
             Theme.SetMode(App.Manager.State.ThemeMode);
@@ -351,7 +353,6 @@ namespace Tunex
             factories["home"] = delegate { return new HomePage(); };
             factories["tune"] = delegate { return new OptimizePage(); };
             factories["pc"] = delegate { return new PcPage(); };
-            factories["games"] = delegate { return new GamesPage(); };
             factories["display"] = delegate { return new DisplayPage(); };
             factories["nvidia"] = delegate { return new NvidiaPage(); };
             factories["journal"] = delegate { return new JournalPage(); };
@@ -359,24 +360,23 @@ namespace Tunex
             factories["backup"] = delegate { return new BackupPage(); };
             factories["settings"] = delegate { return new SettingsPage(); };
             factories["fps"] = delegate { return new FpsPage(); };
-            factories["prep"] = delegate { return new PlayPage(); };
+            factories["prep"] = delegate { return new PlayPage("prep"); };
+            factories["ping"] = delegate { return new PlayPage("ping"); };
+            factories["netload"] = delegate { return new PlayPage("load"); };
             factories["lag"] = delegate { return new LagPage(); };
-            factories["care"] = delegate { return new CarePage(); };
+            factories["care"] = delegate { return new CarePage("care"); };
+            factories["boot"] = delegate { return new CarePage("boot"); };
+            factories["mouse"] = delegate { return new CarePage("mouse"); };
 
             sidebar.AddItem("home", Icons.Home, "Главная");
             sidebar.AddItem("tune", Icons.Speed, "Оптимизация");
+            sidebar.AddItem("play", Icons.Play, "Перед игрой");
             sidebar.AddItem("pc", Icons.Cpu, "Оценка ПК");
-            sidebar.AddItem("games", Icons.Library, "Игры");
-            sidebar.AddItem("prep", Icons.Play, "Перед игрой");
-            sidebar.AddItem("fps", Icons.Fps, "Замер FPS");
-            sidebar.AddItem("lag", Icons.Lag, "Разбор лагов");
-            sidebar.AddItem("care", Icons.Repair, "Обслуживание");
-            sidebar.AddItem("display", Icons.Display, "Экран");
-            sidebar.AddItem("nvidia", Icons.Chip, "NVIDIA");
-            sidebar.AddSeparator();
-            sidebar.AddItem("journal", Icons.History, "Журнал");
-            sidebar.AddItem("look", Icons.Palette, "Оформление");
-            sidebar.AddItem("settings", Icons.Settings, "Настройки");
+            sidebar.AddItem("measure", Icons.Fps, "Замеры");
+            sidebar.AddItem("tools", Icons.Repair, "Инструменты");
+            sidebar.AddBottomItem("journal", Icons.History, "Журнал");
+            sidebar.AddBottomItem("look", Icons.Palette, "Оформление");
+            sidebar.AddBottomItem("settings", Icons.Settings, "Настройки");
             sidebar.Selected += Navigate;
 
 
@@ -413,7 +413,7 @@ namespace Tunex
             Shown += delegate { UpdateBackupButton(); AfterUpdate(); AutoUpdate(); };
             string start = "home";
             string[] args = Environment.GetCommandLineArgs();
-            for (int i = 1; i < args.Length - 1; i++) if (args[i] == "--page" && (factories.ContainsKey(args[i + 1]) || Array.IndexOf(OptimizePage.Sections, args[i + 1]) >= 0)) start = args[i + 1];
+            for (int i = 1; i < args.Length - 1; i++) if (args[i] == "--page" && (factories.ContainsKey(args[i + 1]) || Nav.ByKey(args[i + 1]) != null || Array.IndexOf(OptimizePage.Sections, args[i + 1]) >= 0)) start = args[i + 1];
             Navigate(start);
             tick.Start();
             // Для проверки интерфейса: --tweak <id>, --wizard, --bench
@@ -483,7 +483,7 @@ namespace Tunex
         public static bool LagHotkeyOk = true;
         DateTime lagLast = DateTime.MinValue;
 
-        // Игра, о которой речь: из списка «Игры» или окно на переднем плане
+        // Игра, о которой речь: из списка «Мои игры» или окно на переднем плане
         public string CurrentGame()
         {
             if (runningGame != null) return runningGame;
@@ -643,7 +643,18 @@ namespace Tunex
                 if (op != null) { string k = key; if (IsHandleCreated) BeginInvoke(new Action(delegate { op.JumpTo(k); })); else Shown += delegate { op.JumpTo(k); }; }
                 return;
             }
-            if (key == currentKey) return;
+            // Раздел меню с вкладками — открыть ту вкладку, где были в прошлый раз
+            Nav.Group grp = Nav.ByKey(key);
+            if (grp != null) key = grp.Last ?? grp.Pages[0];
+            grp = Nav.Of(key);
+            if (grp != null) grp.Last = key;
+            if (key == currentKey)
+            {
+                // Повторный клик по «Оптимизации» — назад к плиткам
+                OptimizePage cur = current as OptimizePage;
+                if (cur != null && cur.InSection) cur.JumpTo(null);
+                return;
+            }
             Page p;
             if (!pages.TryGetValue(key, out p))
             {
@@ -658,7 +669,7 @@ namespace Tunex
             p.Visible = true;
             p.OnShow();
             p.FitWidths();
-            sidebar.SetActive(key);
+            sidebar.SetActive(grp != null ? grp.Key : key);
             toast.BringToFront();
         }
 
@@ -788,6 +799,7 @@ namespace Tunex
 
         // ---------------------------------------------------------------- Слежение за играми
         string runningGame; int watchTick; DateTime gameStarted;
+        public static string RunningGame { get { return App.Form != null ? App.Form.runningGame : null; } }
         FpsSession gameFps;   // запись FPS за всю игру для «Итога после игры»
 
         void RebuildCurrentFps()

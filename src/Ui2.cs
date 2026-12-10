@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -71,6 +71,9 @@ namespace Tunex
             Sync();
         }
 
+        public bool IsOn { get { return state != null && state.Available && state.On; } }
+        public bool IsAvailable { get { return state != null && state.Available; } }
+
         public void Sync()
         {
             state = TweakState.Of(Tweak);
@@ -79,63 +82,97 @@ namespace Tunex
             Invalidate();
         }
 
+        static int Pad { get { return Theme.S(16); } }
+        public static int CellHeight { get { return Theme.S(100); } }
+
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
-            sw.Location = new Point(Width - Pad - sw.Width, (Height - sw.Height) / 2);
-        }
-
-        static int Pad { get { return Theme.S(20); } }
-        static int Box { get { return Theme.S(44); } }
-        int TextW(int w) { return Math.Max(Theme.S(80), w - Pad * 3 - Box); }
-        static int BadgeH { get { return Theme.Measure("Ag", Theme.FontSmallBold).Height + Theme.S(8); } }
-
-        public int Measure(int w)
-        {
-            int h = Pad + Theme.Measure(Tweak.Title, Theme.FontCellTitle, TextW(w)).Height + Theme.S(8) + BadgeH + Pad;
-            return Math.Max(Theme.S(76), h);
+            sw.Location = new Point(Width - Pad - sw.Width, Pad - Theme.S(1));
         }
 
         protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
         protected override void OnClick(EventArgs e) { base.OnClick(e); App.Form.ShowTweak(Tweak, this); }
 
+        // Значок по разделу настройки
+        public static string GlyphOf(Tweak t)
+        {
+            string id = t.Id ?? "";
+            if (id.StartsWith("game.gpu")) return Icons.Gpu;
+            if (id.StartsWith("power.")) return Icons.Power;
+            if (id.StartsWith("game.")) return Icons.Game;
+            if (id.StartsWith("net.")) return Icons.Network;
+            if (id.StartsWith("session.")) return Icons.Play;
+            if (id.StartsWith("apps.")) return Icons.Library;
+            if (id.IndexOf("mem", StringComparison.OrdinalIgnoreCase) >= 0) return Icons.Memory;
+            return Icons.System;
+        }
+
+        // Коротко: включено / рекомендуем / выключено
+        string Short(out Color c, out string glyph)
+        {
+            glyph = null;
+            if (!state.Available) { c = Theme.Text3; return state.Note ?? "Недоступно"; }
+            if (state.On) { c = Theme.Green; glyph = Icons.Check; return "Включено"; }
+            if (state.AdminBlocked) { c = Theme.Orange; glyph = Icons.Shield; return "Нужны права администратора"; }
+            if (Tweak.Rec == Recommend.All) { c = Theme.Orange; return "Рекомендуем"; }
+            if (Tweak.Rec == Recommend.Some) { c = Theme.Text2; return "По ситуации"; }
+            c = Theme.Text3; return "Выключено";
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics; Theme.Smooth(g);
-            if (hover)
-                using (SolidBrush b = new SolidBrush(Theme.Alpha(Theme.CardInner, Theme.CardInner.A * 2 / 3))) g.FillRectangle(b, ClientRectangle);
-            bool dim = !state.Available;
-            int tw = TextW(Width);
-            int th = Theme.Measure(Tweak.Title, Theme.FontCellTitle, tw).Height;
-            int y = (Height - th - Theme.S(8) - BadgeH) / 2;
-            Theme.DrawText(g, Tweak.Title, Theme.FontCellTitle, dim ? Theme.Text3 : Theme.Text, new Rectangle(Pad, y, tw, th), TextFormatFlags.WordBreak);
+            bool on = IsOn, dim = !state.Available;
+            RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            float rad = Theme.Sf(10);
+            Theme.PaintCard(g, r, rad);
+            // Включённая — мягкая зелёная подсветка из правого нижнего угла
+            if (on)
+                using (GraphicsPath p = Theme.RoundPath(r, rad))
+                using (LinearGradientBrush lb = new LinearGradientBrush(new PointF(r.X, r.Y), new PointF(r.Right, r.Bottom),
+                    Theme.Alpha(Theme.Green, 0), Theme.Alpha(Theme.Green, Theme.Dark ? 30 : 22)))
+                    g.FillPath(lb, p);
+            if (hover) using (GraphicsPath p = Theme.RoundPath(r, rad)) using (SolidBrush b = new SolidBrush(Theme.Alpha(Theme.Text, 8))) g.FillPath(b, p);
+            if (on) Theme.DrawRound(g, Theme.Alpha(Theme.Green, 60), r, rad, 1f);
 
-            // Статус — тихо: маленькая точка цвета состояния и серый текст, без яркой плашки
-            string st = state.Status ?? "";
-            Rectangle br = new Rectangle(Pad, y + th + Theme.S(8), tw, BadgeH);
-            int dot = Theme.S(7);
-            Color dc = dim ? Theme.Alpha(Theme.Text3, 120)
-                : state.On ? Theme.Alpha(Theme.Green, 200)
-                : state.AdminBlocked ? Theme.Alpha(Theme.Orange, 190)
-                : Tweak.Rec == Recommend.All ? Theme.Alpha(Theme.Orange, 190)
-                : Theme.Alpha(Theme.Text3, 150);
-            using (SolidBrush b = new SolidBrush(dc)) g.FillEllipse(b, br.X, br.Y + (br.Height - dot) / 2f, dot, dot);
-            Theme.DrawText(g, st, Theme.FontSmall, dim ? Theme.Text3 : Theme.Text2, new Rectangle(br.X + dot + Theme.S(8), br.Y, br.Width - dot - Theme.S(8), br.Height),
+            // Значок и название
+            int ix = Pad, iy = Pad;
+            Theme.Glyph(g, GlyphOf(Tweak), Theme.FontIconSmall, dim ? Theme.Text3 : on ? Theme.Green : Theme.Text2, new Rectangle(ix - Theme.S(2), iy, Theme.S(20), Theme.S(22)));
+            int tx = ix + Theme.S(26), tw = Math.Max(Theme.S(60), sw.Left - Theme.S(10) - tx);
+            Theme.DrawText(g, Tweak.Title, Theme.FontBodyBold, dim ? Theme.Text3 : Theme.Text,
+                new Rectangle(tx, iy, tw, Theme.Measure("Ag", Theme.FontBodyBold).Height * 2 + Theme.S(2)), TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
+
+            // Статус внизу
+            Color sc; string sg;
+            string st = Short(out sc, out sg);
+            int sh = Theme.S(20), sy = Height - Pad - sh, sx = ix;
+            if (sg != null)
+            {
+                Theme.Glyph(g, sg, Theme.FontIconTiny, sc, new Rectangle(sx - Theme.S(2), sy, Theme.S(16), sh));
+                sx += Theme.S(18);
+            }
+            else
+            {
+                int dot = Theme.S(6);
+                using (SolidBrush b = new SolidBrush(sc)) g.FillEllipse(b, sx + Theme.S(1), sy + (sh - dot) / 2f, dot, dot);
+                sx += Theme.S(14);
+            }
+            Theme.DrawText(g, st, Theme.FontSmall, sc == Theme.Text3 ? Theme.Text3 : sc, new Rectangle(sx, sy, Width - sx - Pad, sh),
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-
         }
     }
 
+    // Группа настроек: заголовок сверху и отдельные карточки в несколько колонок
     class TweakGrid : BufferedControl
     {
         public string Title, Subtitle;
         readonly List<TweakCell> cells = new List<TweakCell>();
-        readonly List<Rectangle> lines = new List<Rectangle>();
         int lastWidth = -1, headerH;
 
         Control accessory;
-        public TweakGrid(string title, string subtitle) { Title = title; Subtitle = subtitle; }
+        public TweakGrid(string title, string subtitle) { Title = title; Subtitle = null; }
 
         public Control Accessory
         {
@@ -143,63 +180,52 @@ namespace Tunex
             set { accessory = value; if (value != null) Controls.Add(value); Relayout(); }
         }
 
-        int HeaderTextW { get { return Width - Theme.S(52) - (accessory != null ? accessory.Width + Theme.S(12) : 0); } }
-
         public void AddTweak(Tweak t) { if (t == null) return; TweakCell c = new TweakCell(t); cells.Add(c); Controls.Add(c); Relayout(); }
 
         public void SyncAll() { foreach (TweakCell c in cells) c.Sync(); Relayout(); }
 
+        // Сколько настроек включено из доступных — для плиток «Оптимизации»
+        public void Count(ref int on, ref int total) { foreach (TweakCell c in cells) if (c.IsAvailable) { total++; if (c.IsOn) on++; } }
+        public void States(List<bool> list) { foreach (TweakCell c in cells) if (c.IsAvailable) list.Add(c.IsOn); }
+
         protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); if (Width != lastWidth) { lastWidth = Width; Relayout(); } }
+
+        static int Gap { get { return Theme.S(10); } }
 
         public void Relayout()
         {
             if (Width <= 0) return;
-            lines.Clear();
-            int pad = Theme.S(20);
             headerH = 0;
-            if (Title != null)
+            if (Title != null || accessory != null)
             {
-                headerH = pad + Theme.Measure(Title, Theme.FontH2).Height;
-                if (Subtitle != null) headerH += Theme.S(6) + Theme.Measure(Subtitle, Theme.FontSmall, HeaderTextW).Height;
-                if (accessory != null) accessory.Location = new Point(Width - pad - accessory.Width + Theme.S(6), pad - Theme.S(6));
-                headerH += pad;
-                if (cells.Count > 0) lines.Add(new Rectangle(0, headerH, Width, 1));
-                headerH += 1;
+                int th = Math.Max(Theme.Measure("Ag", Theme.FontH2).Height, accessory != null ? accessory.Height : 0);
+                if (accessory != null) accessory.Location = new Point(Width - accessory.Width, 0);
+                headerH = th + Theme.S(10);
             }
-            int cols = Width >= Theme.S(760) ? 2 : 1;
-            int cw = Width / cols;
+            // Колонки по ширине: карточка не уже 260 и не шире ~520 точек
+            int cols = Math.Max(1, Math.Min(4, (Width + Gap) / (Theme.S(260) + Gap)));
+            int cw = (Width - Gap * (cols - 1)) / cols, ch = TweakCell.CellHeight;
             int y = headerH;
-            for (int i = 0; i < cells.Count; i += cols)
+            for (int i = 0; i < cells.Count; i++)
             {
-                int rowH = 0;
-                for (int c = 0; c < cols && i + c < cells.Count; c++) rowH = Math.Max(rowH, cells[i + c].Measure(c == cols - 1 ? Width - c * cw : cw));
-                for (int c = 0; c < cols && i + c < cells.Count; c++)
-                {
-                    int x = c * cw, w = c == cols - 1 ? Width - x : cw;
-                    cells[i + c].SetBounds(x, y, w, rowH);
-                    if (c > 0) lines.Add(new Rectangle(x, y, 1, rowH));
-                }
-                y += rowH;
-                if (i + cols < cells.Count) { lines.Add(new Rectangle(0, y, Width, 1)); y += 1; }
+                int c = i % cols;
+                if (c == 0 && i > 0) y += ch + Gap;
+                int x = c * (cw + Gap), w = c == cols - 1 ? Width - x : cw;
+                cells[i].SetBounds(x, y, w, ch);
             }
-            if (cells.Count == 0) y = headerH;
-            if (Height != y) Height = y;
+            int h = cells.Count == 0 ? Math.Max(headerH, 1) : y + ch;
+            if (Height != h) Height = h;
             Invalidate();
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
+            if (Title == null) return;
             Graphics g = e.Graphics; Theme.Smooth(g);
-            RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            Theme.PaintCard(g, r, Theme.Sf(14));
-            int pad = Theme.S(20);
-            if (Title != null)
-            {
-                int th = Theme.Measure(Title, Theme.FontH2).Height;
-                Theme.DrawText(g, Title, Theme.FontH2, Theme.Text, new Rectangle(pad, pad, HeaderTextW, th), TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
-                if (Subtitle != null) Theme.DrawText(g, Subtitle, Theme.FontSmall, Theme.Text2, new Rectangle(pad, pad + th + Theme.S(6), HeaderTextW, Height), TextFormatFlags.WordBreak);
-            }
-            using (SolidBrush b = new SolidBrush(Theme.Border)) foreach (Rectangle l in lines) g.FillRectangle(b, l);
+            int th = Theme.Measure(Title, Theme.FontH2).Height;
+            int top = accessory != null ? Math.Max(0, (accessory.Height - th) / 2) : 0;
+            Theme.DrawText(g, Title, Theme.FontH2, Theme.Text, new Rectangle(Theme.S(2), top, Width - (accessory != null ? accessory.Width + Theme.S(12) : 0), th + 2),
+                TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
         }
     }
 
@@ -649,7 +675,7 @@ namespace Tunex
         static void Box(Graphics g, Rectangle r)
         {
             RectangleF rf = new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1.5f, r.Height - 1.5f);
-            Theme.PaintCard(g, rf, Theme.Sf(14));
+            Theme.PaintCard(g, rf, Theme.CardRadius);
         }
 
         static void Cell(Graphics g, Rectangle r, string value, string label, Color valueColor)
@@ -894,7 +920,8 @@ namespace Tunex
             }
         }
         int Pad { get { return Theme.S(18); } }
-        int FooterH { get { return string.IsNullOrEmpty(Footer) ? 0 : Theme.Measure(Footer, Theme.FontSmall, Math.Max(Theme.S(100), Width - Pad * 2)).Height + Theme.S(26); } }
+        // Пояснение под таблицей — только когда она пустая («Замеров пока нет»)
+        int FooterH { get { return string.IsNullOrEmpty(Footer) || VisibleRows().Count > 0 ? 0 : Theme.Measure(Footer, Theme.FontSmall, Math.Max(Theme.S(100), Width - Pad * 2)).Height + Theme.S(26); } }
         int Wanted { get { return HeadH + VisibleRows().Count * RowH + FooterH + 1; } }
 
         public void Done()
@@ -947,8 +974,8 @@ namespace Tunex
         {
             Graphics g = e.Graphics; Theme.Smooth(g);
             RectangleF card = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            Theme.FillRound(g, Theme.Card, card, Theme.Sf(14));
-            GraphicsPath clip = Theme.RoundPath(card, Theme.Sf(14));
+            Theme.FillRound(g, Theme.Card, card, Theme.CardRadius);
+            GraphicsPath clip = Theme.RoundPath(card, Theme.CardRadius);
             g.SetClip(clip);
             int[] x = ColumnX();
             int rh = RowH;
@@ -1020,7 +1047,7 @@ namespace Tunex
                 }
             }
             g.ResetClip(); clip.Dispose();
-            Theme.DrawRound(g, Theme.CardEdge, card, Theme.Sf(14), 1f);
+            Theme.DrawRound(g, Theme.CardEdge, card, Theme.CardRadius, 1f);
         }
     }
 }

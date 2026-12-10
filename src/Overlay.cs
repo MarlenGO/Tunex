@@ -261,7 +261,7 @@ namespace Tunex
             Graphics g = e.Graphics; Theme.Smooth(g);
             Theme.PaintBackdrop(g, this, ClientRectangle);
             RectangleF card = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            Theme.PaintCard(g, card, Theme.Sf(14));
+            Theme.PaintCard(g, card, Theme.CardRadius);
             int p = Theme.S(14), w = Width - p * 2;
 
             // Интернет

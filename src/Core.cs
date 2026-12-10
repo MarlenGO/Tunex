@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -16,28 +16,29 @@ namespace Tunex
     static class Theme
     {
         public const string AppName = "Tunex";
-        public const string Version = "0.4";
+        public const string Version = "0.5";
 
         public static float Scale = 1f;
 
-        // Дизайн v3 «Стекло» (GlassWise UI): светлая и тёмная тема в духе Apple, мягкое голубое свечение
-        // в левом верхнем углу, почти белые (в тёмной — полупрозрачные) карточки, круглые кнопки, системные цвета iOS.
-        // Прежние дизайны — design-backup\v2-dashboard и design-backup\v1-teal
+        // Дизайн v4 «Графит»: тёмно-графитовое окно, боковое меню с подписями, плотные карточки с тонкой кромкой,
+        // зелёный акцент, кнопки со скруглением 8 px, плитки с анимированными рисунками в «Оптимизации».
+        // Прежние дизайны — design-backup\v3-glass, design-backup\v2-dashboard и design-backup\v1-teal
+        public const int Design = 4;
         public static bool Dark;
-        public static Color Bg, Glow, Sidebar, SidebarGlow, Card, CardInner, CardHover, Border, CardEdge, Frame, Pop, PopHover, Field, FieldEdge, Seg, Scrim;
+        public static Color Bg, Glow, Sidebar, SidebarGlow, Card, CardTop, CardInner, CardHover, Border, CardEdge, Frame, Pop, PopHover, Field, FieldEdge, Seg, Scrim;
         // Акцент меняется в «Оформлении»; оттенки (фон выбранного пункта, текст на кнопке) считаются из него
-        public static Color Accent, AccentSoft, AccentText, OnAccent = Color.White;
+        public static Color Accent, AccentSoft, AccentText, AccentDeep, OnAccent = Color.White;
 
-        public static readonly string[] PresetNames = { "Синий", "Индиго", "Бирюзовый" };
-        static readonly Color[] PresetsLight = { Color.FromArgb(0, 122, 255), Color.FromArgb(88, 86, 214), Color.FromArgb(48, 176, 199) };
-        static readonly Color[] PresetsDark = { Color.FromArgb(10, 132, 255), Color.FromArgb(94, 92, 230), Color.FromArgb(64, 200, 224) };
+        public static readonly string[] PresetNames = { "Зелёный", "Синий", "Фиолетовый" };
+        static readonly Color[] PresetsLight = { Color.FromArgb(22, 163, 90), Color.FromArgb(31, 111, 235), Color.FromArgb(124, 92, 250) };
+        static readonly Color[] PresetsDark = { Color.FromArgb(47, 212, 122), Color.FromArgb(61, 139, 255), Color.FromArgb(155, 123, 255) };
         public static Color[] Presets { get { return Dark ? PresetsDark : PresetsLight; } }
         public static Color DefaultAccent { get { return Presets[0]; } }
 
         public static Color Green, Blue, Orange, Red, Purple, Text, Text2, Text3, ToggleOff, Button, ButtonBorder;
 
-        // Тема: "system" — как в Windows, "light" — светлая, "dark" — тёмная
-        public static string Mode = "system";
+        // Тема: "system" — как в Windows, "light" — светлая, "dark" — тёмная (по умолчанию)
+        public static string Mode = "dark";
 
         public static bool SystemDark()
         {
@@ -51,50 +52,53 @@ namespace Tunex
 
         public static void SetMode(string mode)
         {
-            Mode = mode == "light" || mode == "dark" ? mode : "system";
+            Mode = mode == "light" || mode == "system" ? mode : "dark";
             Dark = Mode == "dark" || (Mode == "system" && SystemDark());
             if (Dark)
             {
-                Bg = Color.FromArgb(11, 13, 20); Glow = Color.FromArgb(22, 48, 97);
-                Card = Color.FromArgb(17, 255, 255, 255); CardEdge = Color.FromArgb(22, 255, 255, 255);
-                CardInner = Color.FromArgb(20, 255, 255, 255); CardHover = Color.FromArgb(36, 255, 255, 255);
-                Border = Color.FromArgb(26, 255, 255, 255); Frame = Color.FromArgb(38, 42, 54);
-                Pop = Color.FromArgb(26, 32, 48); PopHover = Color.FromArgb(44, 50, 66);
-                Field = Color.FromArgb(8, 9, 14); FieldEdge = Color.FromArgb(23, 255, 255, 255);
-                Seg = Color.FromArgb(46, 255, 255, 255); Scrim = Color.FromArgb(170, 0, 0, 0);
-                Text = Color.White; Text2 = Color.FromArgb(170, 175, 189); Text3 = Color.FromArgb(122, 127, 140);
-                Green = Color.FromArgb(48, 209, 88); Blue = Color.FromArgb(64, 200, 224); Orange = Color.FromArgb(255, 159, 10);
-                Red = Color.FromArgb(255, 69, 58); Purple = Color.FromArgb(191, 90, 242);
+                Sidebar = Color.FromArgb(17, 18, 20); Bg = Color.FromArgb(23, 24, 27); Glow = Color.FromArgb(18, 47, 212, 122);
+                Card = Color.FromArgb(29, 31, 34); CardTop = Color.FromArgb(34, 36, 40); CardEdge = Color.FromArgb(43, 46, 50);
+                CardInner = Color.FromArgb(38, 41, 45); CardHover = Color.FromArgb(48, 51, 56);
+                Border = Color.FromArgb(40, 43, 47); Frame = Color.FromArgb(42, 44, 48);
+                Pop = Color.FromArgb(31, 33, 36); PopHover = Color.FromArgb(44, 47, 51);
+                Field = Color.FromArgb(19, 20, 22); FieldEdge = Color.FromArgb(43, 46, 50);
+                Seg = Color.FromArgb(46, 49, 54); Scrim = Color.FromArgb(170, 0, 0, 0);
+                Text = Color.FromArgb(242, 243, 245); Text2 = Color.FromArgb(158, 163, 170); Text3 = Color.FromArgb(107, 112, 120);
+                Green = Color.FromArgb(47, 212, 122); Blue = Color.FromArgb(79, 163, 255); Orange = Color.FromArgb(255, 176, 58);
+                Red = Color.FromArgb(255, 90, 82); Purple = Color.FromArgb(167, 139, 250);
+                Button = Color.FromArgb(40, 43, 47);
             }
             else
             {
-                Bg = Color.FromArgb(242, 244, 248); Glow = Color.FromArgb(207, 224, 255);
-                Card = Color.FromArgb(240, 255, 255, 255); CardEdge = Color.FromArgb(26, 16, 32, 64);
-                CardInner = Color.FromArgb(18, 16, 32, 64); CardHover = Color.FromArgb(31, 16, 32, 64);
-                Border = Color.FromArgb(31, 16, 32, 64); Frame = Color.FromArgb(206, 212, 224);
-                Pop = Color.White; PopHover = Color.FromArgb(238, 240, 244);
-                Field = Color.FromArgb(241, 243, 247); FieldEdge = Color.FromArgb(31, 16, 32, 64);
+                Sidebar = Color.FromArgb(233, 235, 238); Bg = Color.FromArgb(243, 244, 246); Glow = Color.FromArgb(0, 22, 163, 90);
+                Card = Color.White; CardTop = Color.White; CardEdge = Color.FromArgb(221, 224, 228);
+                CardInner = Color.FromArgb(238, 240, 242); CardHover = Color.FromArgb(227, 230, 234);
+                Border = Color.FromArgb(229, 231, 235); Frame = Color.FromArgb(207, 211, 216);
+                Pop = Color.White; PopHover = Color.FromArgb(238, 240, 242);
+                Field = Color.FromArgb(243, 244, 246); FieldEdge = Color.FromArgb(221, 224, 228);
                 Seg = Color.White; Scrim = Color.FromArgb(92, 0, 0, 0);
-                Text = Color.FromArgb(11, 18, 32); Text2 = Color.FromArgb(88, 95, 108); Text3 = Color.FromArgb(132, 138, 150);
-                Green = Color.FromArgb(52, 199, 89); Blue = Color.FromArgb(48, 176, 199); Orange = Color.FromArgb(255, 149, 0);
-                Red = Color.FromArgb(255, 59, 48); Purple = Color.FromArgb(175, 82, 222);
+                Text = Color.FromArgb(18, 20, 23); Text2 = Color.FromArgb(92, 98, 107); Text3 = Color.FromArgb(139, 144, 152);
+                Green = Color.FromArgb(24, 169, 87); Blue = Color.FromArgb(31, 111, 235); Orange = Color.FromArgb(230, 138, 0);
+                Red = Color.FromArgb(225, 45, 57); Purple = Color.FromArgb(124, 92, 250);
+                Button = Color.FromArgb(232, 234, 237);
             }
-            Sidebar = Bg; SidebarGlow = Glow;
-            ToggleOff = CardHover; Button = CardHover; ButtonBorder = Color.Transparent;
+            SidebarGlow = Glow;
+            ToggleOff = Dark ? Color.FromArgb(52, 55, 60) : Color.FromArgb(214, 217, 222); ButtonBorder = Color.Transparent;
             SetAccent(Accent.IsEmpty ? DefaultAccent : MatchPreset(Accent));
         }
 
-        // Готовый цвет другой темы — тот же цвет в текущей; акценты прежних дизайнов — синий по умолчанию
+        // Готовый цвет другой темы — тот же цвет в текущей; акценты прежних дизайнов — зелёный по умолчанию
         public static Color MatchPreset(Color c)
         {
             for (int i = 0; i < PresetsLight.Length; i++)
                 if (PresetsLight[i].ToArgb() == c.ToArgb() || PresetsDark[i].ToArgb() == c.ToArgb()) return Presets[i];
             string h = ToHex(c);
-            if (h == "#C6F05C" || h == "#4DC9B0" || h == "#5C98FF") return DefaultAccent;
+            if (h == "#C6F05C" || h == "#4DC9B0" || h == "#5C98FF" || h == "#007AFF" || h == "#5856D6" || h == "#30B0C7"
+                || h == "#0A84FF" || h == "#5E5CE6" || h == "#40C8E0") return DefaultAccent;
             return c;
         }
 
-        public static Color OnAccentFor(Color a) { return Luma(a) > 0.62f ? Blend(a, Color.Black, 0.85f) : Color.White; }
+        public static Color OnAccentFor(Color a) { return Luma(a) > 0.66f ? Blend(a, Color.Black, 0.85f) : Color.White; }
         public static float Luma(Color c) { return (0.299f * c.R + 0.587f * c.G + 0.114f * c.B) / 255f; }
 
         public static void SetAccent(Color a)
@@ -104,9 +108,10 @@ namespace Tunex
             for (int i = 0; i < 8 && Dark && Luma(a) < 0.38f; i++) a = Blend(a, Color.White, 0.15f);
             for (int i = 0; i < 8 && !Dark && Luma(a) > 0.72f; i++) a = Blend(a, Color.Black, 0.12f);
             Accent = a;
-            AccentSoft = Alpha(a, 36);   // --tint: мягкий фон выбранного пункта
+            AccentSoft = Alpha(a, Dark ? 30 : 34);   // мягкий фон выбранного пункта
             AccentText = a;
-            OnAccent = OnAccentFor(a);
+            AccentDeep = Dark ? Blend(a, Color.Black, 0.62f) : Blend(a, Color.Black, 0.12f);
+            OnAccent = Color.White;
             Logo.Accent = a; Logo.AccentDeep = Blend(a, Color.Black, 0.4f);
         }
 
@@ -127,23 +132,25 @@ namespace Tunex
         // Подписи — обычными буквами (в прошлом дизайне были заглавные с разрядкой)
         public static string Track(string s) { return s; }
 
-        // Фон окна: цвет и голубое свечение в левом верхнем углу окна (как --page-bg), общее для всех частей окна
+        // Фон содержимого: графит и едва заметное зелёное свечение у левого нижнего угла окна
         public static void PaintBackdrop(Graphics g, Control c, Rectangle area)
         {
             using (SolidBrush b = new SolidBrush(Bg)) g.FillRectangle(b, area);
+            if (Glow.A == 0) return;
             Form f = c.FindForm();
             if (f == null || !c.IsHandleCreated) return;
             Point o = f.PointToClient(c.PointToScreen(Point.Empty));
-            float rx = f.ClientSize.Width * 0.63f, ry = f.ClientSize.Height * 0.32f;
+            float rx = f.ClientSize.Width * 0.55f, ry = f.ClientSize.Height * 0.45f;
             if (rx < 2 || ry < 2) return;
-            RectangleF glow = new RectangleF(-rx - o.X, -ry - o.Y, rx * 2, ry * 2);
+            float cx = Sf(240) - o.X, cy = f.ClientSize.Height - o.Y;
+            RectangleF glow = new RectangleF(cx - rx, cy - ry, rx * 2, ry * 2);
             if (!glow.IntersectsWith(area)) return;
             using (GraphicsPath p = new GraphicsPath())
             {
                 p.AddEllipse(glow);
                 using (PathGradientBrush pb = new PathGradientBrush(p))
                 {
-                    pb.CenterPoint = new PointF(-o.X, -o.Y);
+                    pb.CenterPoint = new PointF(cx, cy);
                     pb.CenterColor = Glow;
                     pb.SurroundColors = new Color[] { Alpha(Glow, 0) };
                     g.FillPath(pb, p);
@@ -151,12 +158,26 @@ namespace Tunex
             }
         }
 
-        // Карточка: заливка и тонкая кромка
+        // Боковое меню и заголовок окна — темнее содержимого
+        public static void PaintChrome(Graphics g, Rectangle area)
+        {
+            using (SolidBrush b = new SolidBrush(Sidebar)) g.FillRectangle(b, area);
+        }
+
+        // Карточка: заливка с лёгким переходом сверху вниз и тонкая кромка
         public static void PaintCard(Graphics g, RectangleF r, float rad)
         {
-            FillRound(g, Card, r, rad);
+            if (r.Height < 2 || CardTop == Card) FillRound(g, Card, r, rad);
+            else
+                using (GraphicsPath p = RoundPath(r, rad))
+                using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2), CardTop, Card, 90f))
+                    g.FillPath(b, p);
             DrawRound(g, CardEdge, r, rad, 1f);
         }
+
+        // Радиус карточек и кнопок
+        public static float CardRadius { get { return Sf(12); } }
+        public static float ButtonRadius { get { return Sf(8); } }
 
         public static Font FontBody, FontBodyBold, FontSmall, FontSmallBold, FontNav, FontTitle, FontH2, FontBig, FontIcon, FontIconBig, FontIconSmall, FontIconTiny, FontIconNav, FontLogo, FontLabel, FontNum, FontCellTitle;
 
@@ -171,10 +192,10 @@ namespace Tunex
             FontNav = new Font("Segoe UI Semibold", 9.75f);
             // GlassWise: системный шрифт Segoe UI; заголовки жирные (28 px / 20 px), подписи разделов 13 px полужирные
             FontSmallBold = new Font("Segoe UI Semibold", 8.5f);
-            FontTitle = new Font("Segoe UI", 20f, FontStyle.Bold);
-            FontH2 = new Font("Segoe UI", 11.25f, FontStyle.Bold);
+            FontTitle = new Font("Segoe UI Semibold", 17f);
+            FontH2 = new Font("Segoe UI Semibold", 11.25f);
             FontBig = new Font("Segoe UI Semibold", 20f);
-            FontLogo = new Font("Segoe UI", 11.25f, FontStyle.Bold);
+            FontLogo = Display("Bahnschrift SemiBold", 14f, "Segoe UI Semibold", 12f);
             FontLabel = new Font("Segoe UI Semibold", 9f);
             FontNum = new Font("Segoe UI", 9.75f);
             string icons = HasFont("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
@@ -306,6 +327,7 @@ namespace Tunex
         public const string Lag = "\uE9D9";      // \u00AB\u0414\u0438\u0430\u0433\u043D\u043E\u0441\u0442\u0438\u043A\u0430\u00BB
         public const string Repair = "\uE90F";   // \u0433\u0430\u0435\u0447\u043D\u044B\u0439 \u043A\u043B\u044E\u0447
         public const string Network = "";
+        public const string Back = "\uE72B";
         public const string Broom = "";
     }
 

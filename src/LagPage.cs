@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -9,7 +9,7 @@ namespace Tunex
     // ---------------------------------------------------------------- Раздел «Разбор лагов»
     class LagPage : Page
     {
-        readonly SectionLabel lastLabel;
+        readonly SectionLabel lastLabel, histLabel;
         readonly LagChart chart;
         readonly Card causes;
         readonly TableView history;
@@ -22,20 +22,18 @@ namespace Tunex
         {
             now = new FlatButton("Разобрать сейчас", false, Icons.Lag);
             now.Click += delegate { CaptureNow(); };
-            Add(new PageHeader(Icons.Lag, "Разбор лагов", "Игра дёрнулась — Tunex объяснит, что в этот момент делал компьютер.", now));
+            AddNavHeader("lag", now);
 
             Card intro = Add(new Card());
-            SettingRow r = intro.Add(new SettingRow("Сразу после лага нажмите Ctrl + Shift + F10",
-                "Tunex всё время помнит последние 2 минуты: процессор, диски, память, температуру и какие программы проснулись. " +
-                "Клавиши работают прямо в игре — прозвучит короткий сигнал, а разбор появится здесь. " +
-                (MainForm.LagHotkeyOk ? "" : "Сейчас клавиши заняты другой программой — нажимайте «Разобрать сейчас», как только свернёте игру."), null));
+            SettingRow r = intro.Add(new SettingRow("Игра дёрнулась — нажмите Ctrl + Shift + F10",
+                MainForm.LagHotkeyOk ? null : "Клавиши заняты другой программой — нажмите «Разобрать сейчас»", null));
             r.Glyph = Icons.Info; r.GlyphColor = Theme.Accent;
 
             lastLabel = Add(new SectionLabel("Разбор"));
             chart = Add(new LagChart());
             causes = Add(new Card());
 
-            Add(new SectionLabel("Все разборы"));
+            histLabel = Add(new SectionLabel("Все разборы"));
             history = Add(new TableView());
             history.Columns.Add(new TableColumn("Когда", 1.5f, false));
             history.Columns.Add(new TableColumn("Игра", 1.2f, false));
@@ -76,8 +74,7 @@ namespace Tunex
             causes.Clear();
             if (selected == null)
             {
-                SettingRow e = causes.Add(new SettingRow("Разборов пока нет",
-                    "Поиграйте и, если игра дёрнется, нажмите Ctrl + Shift + F10. Или нажмите «Разобрать сейчас», чтобы посмотреть, чем компьютер занят последние 2 минуты.", null));
+                SettingRow e = causes.Add(new SettingRow("Разборов пока нет", null, null));
                 e.Glyph = Icons.Lag; e.GlyphColor = Theme.Text3;
             }
             else
@@ -92,7 +89,8 @@ namespace Tunex
                         go = new FlatButton(key == "prep" ? "Открыть «Перед игрой»" : key == "pc" ? "Открыть «Оценку ПК»" : "Открыть", false, null);
                         go.Click += delegate { App.Form.Navigate(key); };
                     }
-                    SettingRow row = causes.Add(new SettingRow(c.Title, c.Text + (string.IsNullOrEmpty(c.Fix) ? "" : "\nЧто сделать: " + c.Fix), go));
+                    SettingRow row = causes.Add(new SettingRow(c.Title, SettingRow.Brief(c.Text) + (string.IsNullOrEmpty(c.Fix) ? "" : "\nЧто сделать: " + SettingRow.Brief(c.Fix)), go));
+                    row.Full = true;
                     Color col = Level(c);
                     row.Glyph = c.Score <= 0 ? Icons.Check : i == 0 ? Icons.Warning : Icons.Info;
                     row.GlyphColor = col;
@@ -122,6 +120,9 @@ namespace Tunex
             }
             history.Footer = all.Count == 0 ? "Разборов пока нет." : "Нажмите на строку, чтобы открыть разбор. Хранятся последние " + LagHistory.Keep + ".";
             history.Done();
+            // Пока разборов нет — только подсказка про клавиши, без пустых блоков
+            causes.Visible = selected != null;
+            history.Visible = histLabel.Visible = all.Count > 0;
             ResumeLayout();
             PerformLayout();
         }
@@ -146,7 +147,7 @@ namespace Tunex
         {
             Graphics g = e.Graphics; Theme.Smooth(g);
             RectangleF card = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            Theme.PaintCard(g, card, Theme.Sf(14));
+            Theme.PaintCard(g, card, Theme.CardRadius);
             LagMoment m = Moment;
             if (m == null) return;
 
@@ -155,7 +156,7 @@ namespace Tunex
             Color lc = main != null ? LagPage.Level(main) : Theme.Text2;
             // Заголовок: когда и в какой игре
             Theme.DrawText(g, "Что делал компьютер", Theme.FontCellTitle, Theme.Text, new Rectangle(x0, P - Theme.S(4), w, Theme.S(24)), TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
-            string sub = LagPage.When(m) + (string.IsNullOrEmpty(m.Game) ? "" : " · " + m.Game) + " · последние 2 минуты до нажатия, подсвечены 40 секунд, где искали причину";
+            string sub = LagPage.When(m) + (string.IsNullOrEmpty(m.Game) ? "" : " · " + m.Game);
             Theme.DrawText(g, sub, Theme.FontSmall, Theme.Text2, new Rectangle(x0, P + Theme.S(20), w, Theme.S(18)), TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
 
             // Подписи линий
