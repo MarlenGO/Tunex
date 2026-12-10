@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
@@ -225,6 +225,68 @@ namespace Tunex
         {
             string[] p = s.Split(',');
             Set(new int[] { int.Parse(p[0]), int.Parse(p[1]), int.Parse(p[2]) });
+        }
+    }
+
+    // Залипание клавиш: Shift 5 раз (залипание), Shift 8 секунд (фильтрация ввода), Num Lock 5 секунд (озвучивание).
+    // Через SystemParametersInfo — действует сразу, без перезахода в Windows
+    class StickyKeysTweak : Tweak
+    {
+        [StructLayout(LayoutKind.Sequential)] struct FLAGS { public uint cbSize, dwFlags; }
+        [StructLayout(LayoutKind.Sequential)] struct FILTERKEYS { public uint cbSize, dwFlags, iWaitMSec, iDelayMSec, iRepeatMSec, iBounceMSec; }
+        [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfo(uint action, uint param, ref FLAGS v, uint winIni);
+        [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfo(uint action, uint param, ref FILTERKEYS v, uint winIni);
+
+        const uint GetSticky = 0x3A, SetSticky = 0x3B, GetFilter = 0x32, SetFilter = 0x33, GetToggle = 0x34, SetToggle = 0x35;
+        const uint HotkeyActive = 0x4, FeatureOn = 0x1, Spif = 3;
+
+        static uint Read(uint get)
+        {
+            if (get == GetFilter) { FILTERKEYS f = new FILTERKEYS(); f.cbSize = (uint)Marshal.SizeOf(f); SystemParametersInfo(get, f.cbSize, ref f, 0); return f.dwFlags; }
+            FLAGS v = new FLAGS(); v.cbSize = (uint)Marshal.SizeOf(v); SystemParametersInfo(get, v.cbSize, ref v, 0); return v.dwFlags;
+        }
+
+        static void Write(uint get, uint set, uint flags)
+        {
+            bool ok;
+            if (get == GetFilter)
+            {
+                FILTERKEYS f = new FILTERKEYS(); f.cbSize = (uint)Marshal.SizeOf(f); SystemParametersInfo(get, f.cbSize, ref f, 0);
+                f.dwFlags = flags; ok = SystemParametersInfo(set, f.cbSize, ref f, Spif);
+            }
+            else { FLAGS v = new FLAGS(); v.cbSize = (uint)Marshal.SizeOf(v); v.dwFlags = flags; ok = SystemParametersInfo(set, v.cbSize, ref v, Spif); }
+            if (!ok) throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+
+        static readonly uint[][] Kinds = { new uint[] { GetSticky, SetSticky }, new uint[] { GetFilter, SetFilter }, new uint[] { GetToggle, SetToggle } };
+
+        public override bool ReadEnabled()
+        {
+            foreach (uint[] k in Kinds) if ((Read(k[0]) & HotkeyActive) != 0) return false;
+            return true;
+        }
+
+        public override string Capture()
+        {
+            List<string> l = new List<string>();
+            foreach (uint[] k in Kinds) l.Add(Read(k[0]).ToString());
+            return string.Join(",", l.ToArray());
+        }
+
+        public override void Apply(bool on)
+        {
+            foreach (uint[] k in Kinds)
+            {
+                uint f = Read(k[0]);
+                f = on ? f & ~(HotkeyActive | FeatureOn) : f | HotkeyActive;
+                Write(k[0], k[1], f);
+            }
+        }
+
+        public override void Restore(string s)
+        {
+            string[] p = s.Split(',');
+            for (int i = 0; i < Kinds.Length && i < p.Length; i++) Write(Kinds[i][0], Kinds[i][1], uint.Parse(p[i]));
         }
     }
 
@@ -620,6 +682,11 @@ namespace Tunex
                 "По умолчанию Windows разгоняет курсор, если резко дёрнуть мышь. В шутерах из-за этого сложно привыкнуть к прицеливанию.\nПосле отключения, возможно, придётся подстроить чувствительность.",
                 Recommend.Some, "Рекомендуем для шутеров"));
 
+            StickyKeysTweak sticky = new StickyKeysTweak(); sticky.Id = "game.sticky";
+            Add("game", Text(sticky, "Отключить залипание клавиш", "Shift в игре больше не вызывает окно залипания",
+                "Если нажать Shift 5 раз подряд или держать его 8 секунд, Windows сворачивает игру и спрашивает про залипание или фильтрацию клавиш. То же с Num Lock на 5 секунд.\nПосле отключения эти сочетания ничего не делают. Сами функции можно включить в параметрах Windows.",
+                Recommend.All, "Рекомендуем всем"));
+
             Add("game", Meta(Text(R("game.mpo").Dword("HKLM", @"SOFTWARE\Microsoft\Windows\Dwm", "OverlayTestMode", 5, null),
                 "Отключить MPO", "Убирает мерцание и рывки на некоторых видеокартах",
                 "MPO — способ, которым Windows накладывает окна друг на друга. На части видеокарт NVIDIA из-за него мерцает экран и дёргается картинка.\nЕсли такой проблемы нет — не трогайте.",
@@ -631,7 +698,7 @@ namespace Tunex
                 .Dword("HKCU", GameCfg, "GameDVR_FSEBehavior", 2, null)
                 .Dword("HKCU", GameCfg, "GameDVR_DXGIHonorFSEWindowsCompatible", 1, null),
                 "Отключить оптимизацию во весь экран", "«Честный» полноэкранный режим во всех играх",
-                "Иногда снижает задержку, но может ломать Alt+Tab и оверлеи (Discord, Steam).\nЛучше включать это для конкретной игры в разделе «Игры».",
+                "Иногда снижает задержку, но может ломать Alt+Tab и оверлеи (Discord, Steam).\nЛучше включать это для конкретной игры в «Оптимизации» → «Мои игры».",
                 Recommend.Optional, "Только если знаете, зачем это вам"));
 
             Add("game", Meta(Text(R("game.hvci").Dword("HKLM", @"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled", 0, 1),
@@ -837,7 +904,8 @@ namespace Tunex
         public List<BenchResult> Benchmarks = new List<BenchResult>();
         public bool RestorePromptShown;
         public string Accent;   // цвет акцента «#RRGGBB», пусто — по умолчанию
-        public string ThemeMode;   // тема: "light", "dark", пусто — как в Windows
+        public string ThemeMode;   // тема: "light", "system" (как в Windows), пусто или "dark" — тёмная
+        public int Design;         // дизайн, в котором сохранено оформление; при смене дизайна акцент сбрасывается на новый
         public List<string> ReqGames = new List<string>();   // игры, добавленные для проверки требований: «appid|название»
         public bool NoAutoUpdate;                // автообновление выключено (по умолчанию включено)
         public string UpdateChecked, UpdateStatus, PendingVersion;   // последняя проверка, её итог, скачанная версия

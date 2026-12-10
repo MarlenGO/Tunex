@@ -17,7 +17,7 @@ namespace TunexSetup
     static class Program
     {
         public const string AppName = "Tunex";
-        public const string Version = "0.4";   // держать в паре с Theme.Version в src\Core.cs
+        public const string Version = "0.5";   // старый установщик, заменён MSI (installer\Tunex.wxs)
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Tunex";
         public const string SettingsKey = @"Software\Tunex";
 

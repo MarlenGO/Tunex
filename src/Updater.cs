@@ -12,7 +12,7 @@ using System.Windows.Forms;
 namespace Tunex
 {
     // ---------------------------------------------------------------- Автообновление из GitHub Releases
-    // Как выпустить версию: поднять Theme.Version (src\Core.cs) и Version (tools\Setup.cs), собрать build.cmd,
+    // Как выпустить версию: поднять Theme.Version (src\Core.cs), собрать build.cmd,
     // на GitHub создать Release с тегом «v<версия>» и приложить файл bin\Tunex.exe под именем Tunex.exe.
     class ReleaseInfo
     {

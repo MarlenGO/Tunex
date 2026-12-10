@@ -1,0 +1,64 @@
+<!-- Установщик Tunex: стандартный Windows Installer (MSI), мастер на русском.
+     Сборка: build-setup.cmd → dist\Tunex-Setup.msi. Нужен WiX 5: dotnet tool install -g wix, version 5.0.2
+     и wix extension add -g WixToolset.UI.wixext/5.0.2 -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="Tunex" Manufacturer="Tunex" Version="$(var.Version)" Scope="perUser"
+           UpgradeCode="6B3E2C1A-7D4F-4E8B-9A15-3C2F0D8E5B71" Language="1049" Codepage="1251" Compressed="yes">
+    <SummaryInformation Description="Tunex — настройка Windows для игр" Codepage="1251" />
+    <MajorUpgrade DowngradeErrorMessage="Уже установлена более новая версия Tunex." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="TunexIcon" SourceFile="$(var.Root)\app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="TunexIcon" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <!-- Свои картинки мастера в стиле Tunex вместо стандартных WiX -->
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.Root)\installer\dialog.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.Root)\installer\banner.bmp" />
+
+    <!-- Папка прошлой установки старым установщиком — ставим туда же -->
+    <Property Id="OLDDIR">
+      <RegistrySearch Root="HKCU" Key="Software\Tunex" Name="InstallDir" Type="raw" />
+    </Property>
+    <SetDirectory Id="INSTALLFOLDER" Value="[OLDDIR]" Condition="OLDDIR AND NOT Installed" Sequence="both" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Tunex" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <ComponentGroup Id="Main" Directory="INSTALLFOLDER">
+      <Component Id="App" Guid="2F7A9C4E-1B3D-4A6F-8E21-5C9D7B0A3E14">
+        <File Id="TunexExe" Source="$(var.Root)\bin\Tunex.exe" />
+        <RegistryValue Root="HKCU" Key="Software\Tunex" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+        <Shortcut Id="MenuLink" Directory="ProgramMenuFolder" Name="Tunex" Target="[#TunexExe]" WorkingDirectory="INSTALLFOLDER" Icon="TunexIcon" />
+        <Shortcut Id="DesktopLink" Directory="DesktopFolder" Name="Tunex" Target="[#TunexExe]" WorkingDirectory="INSTALLFOLDER" Icon="TunexIcon" />
+        <!-- Следы старого установщика: его деинсталлятор и запись в списке программ -->
+        <RemoveFile Id="OldUninstaller" Name="Uninstall.exe" On="install" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\Tunex" Action="removeOnInstall" />
+        <!-- При удалении: старая копия после автообновления и сама папка -->
+        <RemoveFile Id="OldExe" Name="Tunex.exe.old" On="uninstall" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Tunex" Title="Tunex">
+      <ComponentGroupRef Id="Main" />
+    </Feature>
+
+    <!-- Мастер: Приветствие → Папка → Установить → Готово (без лицензии) и «Запустить Tunex» в конце -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Запустить Tunex" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <CustomAction Id="LaunchTunex" FileRef="TunexExe" ExeCommand="" Return="asyncNoWait" Impersonate="yes" />
+    <UI>
+      <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="2" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchTunex"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+    </UI>
+  </Package>
+</Wix>
