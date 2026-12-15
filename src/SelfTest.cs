@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -387,6 +387,154 @@ namespace Tunex
                     try { foreach (System.Net.NetworkInformation.NetworkInterface n in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()) if (Overlay.Counted(n)) { nic++; log.AppendLine("      сеть для оверлея: " + n.Name + " (" + n.Description + ")"); } } catch { }
                     check(nic >= 1, "оверлей: найдено сетевых подключений " + nic);
                     os.NoTray = false; os.OverlayKey = "Ctrl + Shift + F8"; os.OverlayCorner = 1; os.OverlayOpacity = 90; os.Save();
+                }
+
+                // Чат-переводчик Deadlock
+                {
+                    AppState cs = App.Manager.State;
+                    AppState cf = new AppState();
+                    check(!cf.ChatOn && cf.ChatHotkey == "Ctrl + Shift + T" && cf.ChatLang == "русский" && cf.ChatCorner == 0 && ChatModule.Pattern(cf) == ChatModule.DefaultPattern,
+                        "чат: по умолчанию выключен, Ctrl + Shift + T, русский, слева сверху, стандартный шаблон");
+
+                    // Парсинг примерных строк стандартным шаблоном
+                    string perr;
+                    System.Text.RegularExpressions.Regex dre = ChatModule.Compile(ChatModule.DefaultPattern, out perr);
+                    string[][] samples = {
+                        new string[] { "[ALL] Haze_Main: gg wp", "Haze_Main", "gg wp" },
+                        new string[] { "12/15 21:03:44  [TEAM] Вася: пушим мид", "Вася", "пушим мид" },
+                        new string[] { "[Allies] Seven ‎: go mid: now", "Seven", "go mid: now" },
+                        new string[] { "[All] (dead) Lady Geist: ты где?", "(dead) Lady Geist", "ты где?" },
+                    };
+                    bool parsed = dre != null;
+                    string pl = "";
+                    foreach (string[] s in samples)
+                    {
+                        string n, msg;
+                        bool ok = ChatModule.Parse(dre, s[0], out n, out msg);
+                        pl += "«" + n + "»/«" + msg + "»; ";
+                        if (!ok || n != s[1] || msg != s[2]) parsed = false;
+                    }
+                    string n2, m2;
+                    bool junk = ChatModule.Parse(dre, "CL:  Connected to '127.0.0.1:27015'", out n2, out m2) || ChatModule.Parse(dre, "[Server] map: dl_streets", out n2, out m2)
+                        || ChatModule.Parse(dre, "", out n2, out m2);
+                    check(parsed && !junk, "чат: строки чата разобраны стандартным шаблоном, служебные пропущены — " + pl);
+
+                    // Сброс шаблона, испорченный шаблон не применяется
+                    cs.ChatPattern = @"^(?<name>\w+) says (?<message>.+)$";
+                    string bn, bm;
+                    bool custom = ChatModule.Parse(ChatModule.Active(), "Bob says hi", out bn, out bm) && bn == "Bob" && bm == "hi";
+                    ChatModule.ResetPattern(cs);
+                    string err1, err2;
+                    bool bad = ChatModule.Compile("([", out err1) == null && ChatModule.Compile("(?<name>\\w+)", out err2) == null;
+                    check(custom && cs.ChatPattern == null && ChatModule.Pattern(cs) == ChatModule.DefaultPattern && ChatModule.Active().ToString() == ChatModule.DefaultPattern && bad,
+                        "чат: свой шаблон применяется без перезапуска, сброс возвращает стандартный, ошибочный шаблон отклоняется");
+
+                    // Кэш: одинаковая фраза уходит в сеть один раз; без ключа и при ошибке сети — оригинал, без падения
+                    ChatTranslator tr = new ChatTranslator();
+                    tr.Send = delegate(string k, string mdl, string sys, string text) { return "перевод: " + text; };
+                    tr.Key = "test";
+                    bool o1, o2, o3;
+                    string a1 = tr.Translate("gg wp", ChatModule.IncomingPrompt("русский"), out o1);
+                    string a2 = tr.Translate("gg wp", ChatModule.IncomingPrompt("русский"), out o2);
+                    tr.Translate("push mid", ChatModule.IncomingPrompt("русский"), out o3);
+                    check(o1 && o2 && o3 && a1 == a2 && a1 == "перевод: gg wp" && tr.NetCalls == 2, "чат: кэш — повтор фразы не уходит в сеть (запросов " + tr.NetCalls + " на 3 фразы)");
+                    ChatTranslator down = new ChatTranslator();
+                    down.Key = "test"; down.Send = delegate(string k, string mdl, string sys, string text) { throw new System.Net.WebException("нет сети"); };
+                    ChatTranslator nokey = new ChatTranslator();
+                    nokey.Send = delegate(string k, string mdl, string sys, string text) { return "x"; };
+                    bool d1, d2;
+                    string dr = down.Translate("hello", "p", out d1), nr = nokey.Translate("hello", "p", out d2);
+                    check(!d1 && dr == "hello" && !d2 && nr == "hello" && nokey.NetCalls == 0, "чат: нет сети или ключа — показывается оригинал, «перевод недоступен»");
+                    check(ChatModule.ParseGemini("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"думаю\",\"thought\":true},{\"text\":\" хорошая игра \"}],\"role\":\"model\"}}]}") == "хорошая игра"
+                        && ChatModule.ParseGemini("{\"error\":{\"code\":400}}") == null, "чат: ответ Gemini разбирается");
+                    check(ChatModule.ParseClaude("{\"type\":\"message\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"\"},{\"type\":\"text\",\"text\":\" хорошая игра \"}],\"stop_reason\":\"end_turn\"}") == "хорошая игра"
+                        && ChatModule.ParseClaude("{\"type\":\"message\",\"content\":[],\"stop_reason\":\"refusal\"}") == null
+                        && ChatModule.ParseClaude("{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\"}}") == null, "чат: ответ Claude разбирается, отказ и ошибка — без перевода");
+
+                    // Выбор сервиса: у Gemini и Claude свои ключи и модели
+                    AppState ps = new AppState();
+                    ps.ChatKey = ChatModule.Protect("gem-key"); ps.ChatClaudeKey = ChatModule.Protect("sk-ant-test");
+                    ChatTranslator pt = new ChatTranslator();
+                    ChatModule.Configure(pt, ps);
+                    bool gem = pt.Key == "gem-key" && pt.Model == ChatModule.DefaultModel && pt.Send != null;
+                    ps.ChatProvider = "claude";
+                    ChatModule.Configure(pt, ps);
+                    bool cla = pt.Key == "sk-ant-test" && pt.Model == ChatModule.ClaudeModel && ChatModule.ProviderName(ps) == "Claude";
+                    check(new AppState().ChatProvider == "gemini" && gem && cla, "чат: переключатель Gemini / Claude берёт ключ и модель выбранного сервиса");
+
+                    // Чтение только новых строк
+                    string tdir = Path.Combine(Path.GetTempPath(), "tunex-chat-test");
+                    if (Directory.Exists(tdir)) Directory.Delete(tdir, true);
+                    Directory.CreateDirectory(tdir);
+                    string logf = Path.Combine(tdir, "console.log");
+                    File.WriteAllText(logf, "old 1\r\n[ALL] Old: старое\r\nold 3\r\n", new UTF8Encoding(false));
+                    LogTail lt = new LogTail(logf, true);
+                    bool none = lt.ReadNew().Count == 0;
+                    File.AppendAllText(logf, "[ALL] Bob: привет\r\nline 2\r\n[TEAM] Ann: недо", new UTF8Encoding(false));
+                    List<string> r1 = lt.ReadNew();
+                    File.AppendAllText(logf, "писано\r\n", new UTF8Encoding(false));
+                    List<string> r2 = lt.ReadNew();
+                    List<string> r3 = lt.ReadNew();
+                    File.WriteAllText(logf, "[ALL] New: новый файл\n", new UTF8Encoding(false));   // игра пересоздала лог
+                    List<string> r4 = lt.ReadNew();
+                    check(none && r1.Count == 2 && r1[0] == "[ALL] Bob: привет" && r2.Count == 1 && r2[0] == "[TEAM] Ann: недописано" && r3.Count == 0 && r4.Count == 1 && r4[0] == "[ALL] New: новый файл",
+                        "чат: из лога читаются только новые строки, недописанная строка ждёт конца, пересозданный файл читается с начала");
+                    List<string> last = ChatModule.LastLines(logf, 50);
+                    check(last.Count == 1, "чат: «Проверить на логе» берёт хвост файла");
+
+                    // DPAPI
+                    string enc = ChatModule.Protect("AIza-test-key-123");
+                    check(enc != null && !enc.Contains("AIza") && !Encoding.UTF8.GetString(Convert.FromBase64String(enc)).Contains("AIza") && ChatModule.Unprotect(enc) == "AIza-test-key-123"
+                        && ChatModule.Unprotect("испорчено") == null, "чат: ключ шифруется DPAPI и расшифровывается обратно");
+
+                    // Папка Deadlock через libraryfolders.vdf: игра во второй библиотеке
+                    string droot = Path.Combine(tdir, "steam"), dlib = Path.Combine(tdir, "lib2");
+                    Directory.CreateDirectory(Path.Combine(droot, "steamapps")); Directory.CreateDirectory(Path.Combine(dlib, @"steamapps\common\Deadlock\game\citadel"));
+                    File.WriteAllText(Path.Combine(droot, @"steamapps\libraryfolders.vdf"), "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"" + droot.Replace("\\", "\\\\") + "\"\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"" + dlib.Replace("\\", "\\\\") + "\"\n\t\t\"apps\"\n\t\t{\n\t\t\t\"1422450\"\t\t\"123\"\n\t\t}\n\t}\n}\n");
+                    File.WriteAllText(Path.Combine(dlib, @"steamapps\appmanifest_1422450.acf"), "\"AppState\"\n{\n\t\"appid\"\t\t\"1422450\"\n\t\"name\"\t\t\"Deadlock\"\n\t\"installdir\"\t\t\"Deadlock\"\n}\n");
+                    Environment.SetEnvironmentVariable("TUNEX_STEAM_DIR", droot);
+                    string found;
+                    try { found = ChatModule.FindDeadlock(SteamLib.Libraries()); }
+                    finally { Environment.SetEnvironmentVariable("TUNEX_STEAM_DIR", null); }
+                    string want = Path.Combine(dlib, @"steamapps\common\Deadlock");
+                    check(found != null && string.Equals(Path.GetFullPath(found), Path.GetFullPath(want), StringComparison.OrdinalIgnoreCase), "чат: Deadlock найден через libraryfolders.vdf: " + found);
+                    // Лога по стандартному пути нет — один раз ищется в папке игры
+                    cs.ChatGameDir = found; cs.ChatLogPath = null;
+                    string deep = Path.Combine(found, @"game\citadel\logs"); Directory.CreateDirectory(deep);
+                    File.WriteAllText(Path.Combine(deep, "console.log"), "x\n");
+                    string lp = ChatModule.LogPath(cs, true);
+                    File.WriteAllText(ChatModule.DefaultLog(found), "x\n");
+                    check(lp != null && lp.EndsWith(@"logs\console.log") && cs.ChatLogPath == lp, "чат: console.log найден поиском по папке игры и запомнен");
+                    cs.ChatLogPath = null;
+                    check(ChatModule.LogPath(cs, false) == ChatModule.DefaultLog(found), "чат: стандартный путь — <Deadlock>\\game\\citadel\\console.log");
+                    System.Drawing.Color dummy;
+                    string chk = ChatPatternRow.Check(cs, ChatModule.DefaultPattern, out dummy);
+                    check(chk.StartsWith("В последних 1 строках лога совпадений нет"), "чат: «Проверить на логе» без совпадений — понятное сообщение");
+                    File.WriteAllText(ChatModule.DefaultLog(found), "junk\n[ALL] Bob: hi\n");
+                    chk = ChatPatternRow.Check(cs, ChatModule.DefaultPattern, out dummy);
+                    check(chk.StartsWith("Совпадений: 1 из 2") && chk.Contains("Bob — hi"), "чат: «Проверить на логе» показывает имя и сообщение");
+
+                    // Выключен — ни таймера, ни наблюдателя; включён — наблюдатель на логе
+                    cs.ChatOn = false; ChatModule.Apply();
+                    check(!ChatModule.Running && !ChatModule.WatcherActive, "чат: выключен — нагрузки нет");
+                    cs.ChatOn = true; ChatModule.Apply();
+                    for (int i = 0; i < 30 && !ChatModule.WatcherActive; i++) System.Threading.Thread.Sleep(100);
+                    bool watching = ChatModule.Running && ChatModule.WatcherActive && ChatModule.Status() == "Лог найден, жду первое сообщение в чате";
+                    cs.ChatOn = false; ChatModule.Apply();
+                    check(watching && !ChatModule.Running && !ChatModule.WatcherActive, "чат: включён — следит за логом, выключили — всё освобождено");
+
+                    // Клавиши не совпадают с уже занятыми
+                    bool kc = false;
+                    foreach (string k in ChatModule.KeyNames)
+                    {
+                        uint mo = ChatModule.Mods(k) & 0x7, vk = ChatModule.Vk(k);
+                        if (mo == 0x6 && (vk == 0x78 || vk == 0x79)) kc = true;
+                        foreach (string o in Overlay.KeyNames) if ((Overlay.Mods(o) & 0x7) == mo && Overlay.Vk(o) == vk) kc = true;
+                    }
+                    check(!kc && ChatModule.KeyNames.Length == new HashSet<string>(ChatModule.KeyNames).Count, "чат: клавиши не пересекаются с FPS, разбором лагов и оверлеем");
+
+                    cs.ChatGameDir = null; cs.ChatLogPath = null; cs.Save();
+                    try { Directory.Delete(tdir, true); } catch { }
                 }
 
                 // Игры: требования Steam

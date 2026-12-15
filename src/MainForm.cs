@@ -459,11 +459,23 @@ namespace Tunex
             RegisterHotKey(Handle, HotkeyFps, 0x0002 | 0x0004 | 0x4000, 0x78);   // Ctrl + Shift + F9, без автоповтора
             LagHotkeyOk = RegisterHotKey(Handle, HotkeyLag, 0x0002 | 0x0004 | 0x4000, 0x79);   // Ctrl + Shift + F10 — разбор лага
             ApplyOverlayHotkey();
+            ApplyChatHotkey();
             try { ChangeWindowMessageFilterEx(Handle, ShowMessage, 1, IntPtr.Zero); } catch { }
         }
 
-        const int HotkeyFps = 0x7F01, HotkeyLag = 0x7F02, HotkeyOverlay = 0x7F03;
-        public static bool OverlayHotkeyOk = true;
+        const int HotkeyFps = 0x7F01, HotkeyLag = 0x7F02, HotkeyOverlay = 0x7F03, HotkeyChat = 0x7F04;
+        public static bool OverlayHotkeyOk = true, ChatHotkeyOk = true;
+
+        // Чат-переводчик: выключен — клавиша не регистрируется и лог не читается; включён — клавиша быстрого перевода и чтение лога
+        public void ApplyChatHotkey()
+        {
+            if (!IsHandleCreated) return;
+            UnregisterHotKey(Handle, HotkeyChat);
+            AppState st = App.Manager.State;
+            ChatHotkeyOk = !st.ChatOn || RegisterHotKey(Handle, HotkeyChat, ChatModule.Mods(st.ChatHotkey), ChatModule.Vk(st.ChatHotkey));
+            ChatModule.Ui = this;
+            ChatModule.Apply();
+        }
 
         // Сообщение «покажись» от второй копии Tunex
         public static readonly int ShowMessage = RegisterWindowMessage("Tunex.Show");
@@ -585,6 +597,7 @@ namespace Tunex
         {
             if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyLag) { CaptureLag(); return; }   // Ctrl + Shift + F10
             if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyOverlay) { Overlay.Toggle(); return; }   // оверлей поверх игры
+            if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyChat) { QuickTranslateForm.Open(); return; }   // быстрый перевод своей реплики
             if (m.Msg == ShowMessage && ShowMessage != 0) { ShowFromTray(); return; }   // запустили Tunex ещё раз
             if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyFps)   // WM_HOTKEY: Ctrl + Shift + F9 — замер FPS прямо из игры
             {
@@ -985,7 +998,8 @@ namespace Tunex
             tick.Stop();
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
             try { Overlay.Hide(); } catch { }
-            try { UnregisterHotKey(Handle, HotkeyFps); UnregisterHotKey(Handle, HotkeyLag); UnregisterHotKey(Handle, HotkeyOverlay); } catch { }
+            try { UnregisterHotKey(Handle, HotkeyFps); UnregisterHotKey(Handle, HotkeyLag); UnregisterHotKey(Handle, HotkeyOverlay); UnregisterHotKey(Handle, HotkeyChat); } catch { }
+            try { ChatModule.Stop(); } catch { }
             LagRecorder.Stop();
             FpsMeter.Shutdown();
             if (gameFps != null) { try { gameFps.Finish(); } catch { } gameFps = null; }
