@@ -16,7 +16,7 @@ namespace Tunex
     static class Theme
     {
         public const string AppName = "Tunex";
-        public const string Version = "0.5";
+        public const string Version = "0.6";
 
         public static float Scale = 1f;
 

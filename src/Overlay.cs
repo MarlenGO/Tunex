@@ -55,6 +55,24 @@ namespace Tunex
             if (form != null && form.Visible) form.ShowOverlay();
         }
 
+        public static int FormHeight { get { return form != null ? form.Height : 0; } }
+
+        // Поставить окно в угол экрана, где сейчас игра (окно на переднем плане), иначе основного экрана.
+        // Общее для оверлея сети/ОЗУ и оверлея чата; shift — сдвиг от угла, чтобы окна в одном углу не накрывали друг друга
+        public static void Place(Form f, int corner, int shift)
+        {
+            Screen scr = Screen.PrimaryScreen;
+            try { IntPtr fg = GetForegroundWindow(); if (fg != IntPtr.Zero) scr = Screen.FromHandle(fg); } catch { }
+            Rectangle wa = scr.Bounds;
+            int m = Theme.S(16);
+            int c = Math.Max(0, Math.Min(3, corner));
+            int x = c % 2 == 0 ? wa.Left + m : wa.Right - f.Width - m;
+            int y = c < 2 ? wa.Top + m + shift : wa.Bottom - f.Height - m - Theme.S(40) - shift;
+            f.Location = new Point(x, y);
+        }
+
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+
         // ---- Расчёты (вынесены сюда, чтобы их проверяла самопроверка)
 
         // Скорость в битах в секунду по двум замерам счётчика байтов
@@ -152,15 +170,7 @@ namespace Tunex
         {
             AppState s = App.Manager.State;
             Opacity = Math.Max(60, Math.Min(100, s.OverlayOpacity)) / 100.0;
-            // Угол экрана, где сейчас игра (окно на переднем плане), иначе основной экран
-            Screen scr = Screen.PrimaryScreen;
-            try { IntPtr fg = GetForegroundWindow(); if (fg != IntPtr.Zero) scr = Screen.FromHandle(fg); } catch { }
-            Rectangle wa = scr.Bounds;
-            int m = Theme.S(16);
-            int c = Math.Max(0, Math.Min(3, s.OverlayCorner));
-            int x = c % 2 == 0 ? wa.Left + m : wa.Right - Width - m;
-            int y = c < 2 ? wa.Top + m : wa.Bottom - Height - m - Theme.S(40);
-            Location = new Point(x, y);
+            Overlay.Place(this, s.OverlayCorner, 0);
             lastRx = -1; down = up = 0;
             Sample();
             if (!Visible) Show();
@@ -180,8 +190,6 @@ namespace Tunex
             if (disposing) timer.Dispose();
             base.Dispose(disposing);
         }
-
-        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
 
         void Sample()
         {

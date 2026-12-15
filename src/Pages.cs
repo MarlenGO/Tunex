@@ -2206,6 +2206,8 @@ namespace Tunex
             preview.Click += delegate { Overlay.Toggle(); };
             sync();
 
+            ChatSettings.Build(this);
+
             Add(new SectionLabel("Работа в фоне"));
             Card t = Add(new Card());
             ToggleSwitch keep = new ToggleSwitch();

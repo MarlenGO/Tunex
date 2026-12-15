@@ -917,6 +917,16 @@ namespace Tunex
         public string OverlayKey = "Ctrl + Shift + F8";   // горячая клавиша оверлея — одна из Overlay.KeyNames
         public int OverlayCorner = 1;            // 0 — слева сверху, 1 — справа сверху, 2 — слева снизу, 3 — справа снизу
         public int OverlayOpacity = 90;          // непрозрачность, 60–100 %
+        public bool ChatOn;                      // чат-переводчик Deadlock включён (по умолчанию выключен)
+        public string ChatLang = "русский";      // язык перевода входящих — один из ChatModule.Langs
+        public string ChatProvider = "gemini";  // сервис перевода: "gemini" или "claude"
+        public string ChatKey;                   // ключ Gemini, зашифрованный DPAPI (CurrentUser), в Base64
+        public string ChatClaudeKey;             // ключ Claude API, зашифрованный так же
+        public string ChatModel;                 // модель Gemini; пусто — ChatModule.DefaultModel
+        public string ChatHotkey = "Ctrl + Shift + T";   // быстрый перевод своей реплики — одна из ChatModule.KeyNames
+        public int ChatCorner;                   // угол оверлея чата, как у OverlayCorner; по умолчанию слева сверху
+        public string ChatGameDir, ChatLogPath;  // папка Deadlock и найденный console.log
+        public string ChatPattern;               // шаблон разбора чата; пусто — ChatModule.DefaultPattern
         public bool NoTray;                      // true — закрытие окна завершает Tunex (по умолчанию остаётся в трее)
         public bool TrayHintShown;               // подсказка «Tunex работает в трее» уже была
         public List<string> CleanPick = new List<string>(), CleanSkip = new List<string>();   // «Обслуживание»: что чистить сверх / вопреки обычному выбору
