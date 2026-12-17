@@ -146,7 +146,7 @@ namespace Tunex
                 new string[] { "Нажмите «Начать замер»", FpsMeter.Delay > 0
                     ? "У вас будет " + FpsMeter.Delay + " с, чтобы вернуться в игру. Короткий сигнал — запись пошла."
                     : "Запись начнётся сразу — короткий сигнал. Удобно, если игра уже открыта во втором окне." },
-                new string[] { "Играйте как обычно", "Двойной сигнал — замер закончен. Закончить раньше — Ctrl + Shift + F9. Результат появится ниже." } };
+                new string[] { "Играйте как обычно", "Двойной сигнал — замер закончен. Закончить раньше — " + Hotkeys.Get(App.Manager.State, Hotkeys.Slot.Fps) + ". Результат появится ниже." } };
         }
 
         public FpsMeterCard()
@@ -237,7 +237,7 @@ namespace Tunex
         bool Wide { get { return Width >= Theme.S(760); } }
 
         const string DurLabel = "Длительность", DelayLabel = "Отсчёт";
-        const string Hint = "В игре: Ctrl + Shift + F9 — начать или закончить";
+        static string Hint { get { return "В игре: " + Hotkeys.Get(App.Manager.State, Hotkeys.Slot.Fps) + " — начать или закончить"; } }
 
         int stepsY;
 

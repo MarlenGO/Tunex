@@ -25,7 +25,7 @@ namespace Tunex
             AddNavHeader("lag", now);
 
             Card intro = Add(new Card());
-            SettingRow r = intro.Add(new SettingRow("Игра дёрнулась — нажмите Ctrl + Shift + F10",
+            SettingRow r = intro.Add(new SettingRow("Игра дёрнулась — нажмите " + Hotkeys.Get(App.Manager.State, Hotkeys.Slot.Lag),
                 MainForm.LagHotkeyOk ? null : "Клавиши заняты другой программой — нажмите «Разобрать сейчас»", null));
             r.Glyph = Icons.Info; r.GlyphColor = Theme.Accent;
 

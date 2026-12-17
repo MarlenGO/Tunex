@@ -14,17 +14,9 @@ namespace Tunex
     // включён, но скрыт — только зарегистрированная клавиша; показан — один таймер раз в секунду.
     static class Overlay
     {
-        // Горячие клавиши на выбор: Ctrl + Shift + F9 и F10 уже заняты замером FPS и разбором лагов
-        public static readonly string[] KeyNames = { "Ctrl + Shift + F8", "Ctrl + Shift + F7", "Ctrl + Shift + F11", "Ctrl + Shift + F12", "Ctrl + Shift + O", "Alt + Shift + O" };
-        static readonly uint[] KeyMods = { 0x6, 0x6, 0x6, 0x6, 0x6, 0x5 };      // 0x1 Alt, 0x2 Ctrl, 0x4 Shift
-        static readonly uint[] KeyCodes = { 0x77, 0x76, 0x7A, 0x7B, 0x4F, 0x4F };
         public static readonly string[] CornerNames = { "Слева сверху", "Справа сверху", "Слева снизу", "Справа снизу" };
 
         static OverlayForm form;   // создаётся при первом показе и дальше переиспользуется
-
-        public static int KeyIndex(string name) { int i = Array.IndexOf(KeyNames, name); return i < 0 ? 0 : i; }
-        public static uint Mods(string name) { return KeyMods[KeyIndex(name)] | 0x4000; }   // 0x4000 — без автоповтора
-        public static uint Vk(string name) { return KeyCodes[KeyIndex(name)]; }
 
         public static bool Visible { get { return form != null && form.Visible; } }
         public static bool Running { get { return form != null && form.TimerOn; } }
