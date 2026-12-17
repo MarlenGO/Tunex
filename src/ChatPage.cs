@@ -23,13 +23,17 @@ namespace Tunex
             SettingRow onRow = c.Add(new SettingRow("Включить чат-переводчик", "Переводит чат Deadlock и показывает его поверх игры.", on));
             onRow.Glyph = Icons.Network; onRow.GlyphColor = Theme.Accent;
 
+            SegmentSwitch mode = new SegmentSwitch(new string[] { "Снимок экрана", "Лог игры" }, ChatModule.ScreenMode(st) ? 0 : 1);
+            SettingRow modeRow = c.Add(new SettingRow("Как читать чат", null, mode));
+            modeRow.Glyph = Icons.Display; modeRow.GlyphColor = Theme.Text2;
+
             DarkDropdown lang = new DarkDropdown();
             lang.Items.AddRange(ChatModule.LangNames);
             lang.SelectedIndex = ChatModule.LangIndex(st.ChatLang);
             SettingRow langRow = c.Add(new SettingRow("Переводить на", null, lang));
             langRow.Glyph = Icons.Search; langRow.GlyphColor = Theme.Text2;
 
-            SegmentSwitch prov = new SegmentSwitch(ChatModule.ProviderNames, ChatModule.IsClaude(st) ? 1 : 0);
+            SegmentSwitch prov = new SegmentSwitch(ChatModule.ProviderNames, st.ChatProvider == "claude" ? 1 : 0);
             SettingRow provRow = c.Add(new SettingRow("Сервис перевода", null, prov));
             provRow.Glyph = Icons.Network; provRow.GlyphColor = Theme.Text2;
 
@@ -38,11 +42,19 @@ namespace Tunex
             SettingRow keyRow = c.Add(new SettingRow(KeyTitle(), KeyText(), key));
             keyRow.Glyph = Icons.Shield; keyRow.GlyphColor = Theme.Text2;
 
-            DarkDropdown hot = new DarkDropdown();
-            hot.Items.AddRange(ChatModule.KeyNames);
-            hot.SelectedIndex = ChatModule.KeyIndex(st.ChatHotkey);
+            HotkeyBox screenKey = new HotkeyBox(Hotkeys.Slot.Screen, Hotkeys.Get(st, Hotkeys.Slot.Screen));
+            SettingRow screenRow = c.Add(new SettingRow("Перевести экран", "Снимок экрана → перевод сообщений с иконками героев. Ещё раз — скрыть.", screenKey));
+            screenRow.Glyph = Icons.Display; screenRow.GlyphColor = Theme.Text2;
+
+            HotkeyBox hot = new HotkeyBox(Hotkeys.Slot.Chat, Hotkeys.Get(st, Hotkeys.Slot.Chat));
             SettingRow hotRow = c.Add(new SettingRow("Перевести свою реплику", "Окно для своего сообщения: Enter — английский перевод в буфер обмена, Esc — закрыть.", hot));
             hotRow.Glyph = Icons.Settings; hotRow.GlyphColor = Theme.Text2;
+
+            DarkDropdown spot = new DarkDropdown();
+            spot.Items.AddRange(ScreenTranslate.SpotNames);
+            spot.SelectedIndex = Math.Max(0, Math.Min(ScreenTranslate.SpotNames.Length - 1, st.ChatPanelSpot));
+            SettingRow spotRow = c.Add(new SettingRow("Где показывать перевод", "Непрозрачность — как у оверлея выше.", spot));
+            spotRow.Glyph = Icons.Display; spotRow.GlyphColor = Theme.Text2;
 
             DarkDropdown corner = new DarkDropdown();
             corner.Items.AddRange(Overlay.CornerNames);
@@ -59,20 +71,64 @@ namespace Tunex
 
             SettingRow stRow = c.Add(new SettingRow("Статус", ChatModule.Status(), null));
             stRow.Glyph = Icons.Info; stRow.GlyphColor = Theme.Text2; stRow.Full = true;
-
-            c.Footer = "Добавь -condebug в Launch Options Deadlock в Steam (Свойства игры → Launch Options), иначе игра не будет писать чат в файл.";
             c.ShowFooter = true;
 
-            Action relayout = delegate { keyRow.Title = KeyTitle(); keyRow.Description = KeyText(); dirRow.Description = DirText(); stRow.Description = ChatModule.Status(); c.Relayout(); c.Invalidate(true); };
+            // Строки только своего режима: снимок экрана — без папки игры и шаблона; лог — без клавиши экрана и места панели
+            RowBase[] screenOnly = { screenRow, spotRow };
+            RowBase[] logOnly = { provRow, cornerRow, dirRow, pat };
+            Action showMode = delegate
+            {
+                bool scr = ChatModule.ScreenMode(st);
+                foreach (RowBase r in screenOnly) { r.Hidden = !scr; r.Visible = scr; }
+                foreach (RowBase r in logOnly) { r.Hidden = scr; r.Visible = !scr; }
+                c.Footer = scr ? "Deadlock должен быть в режиме «Окно без рамки» — в полноэкранном снимок выходит чёрным. Одно нажатие — примерно $0,0005 из кредитов Claude API."
+                    : "Добавь -condebug в Launch Options Deadlock в Steam (Свойства игры → Launch Options), иначе игра не будет писать чат в файл.";
+            };
+            showMode();
+
+            Action relayout = delegate { keyRow.Title = KeyTitle(); keyRow.Description = KeyText(); dirRow.Description = DirText(); stRow.Description = ChatModule.Status(); showMode(); c.Relayout(); c.Invalidate(true); };
+
+            // Новое сочетание применяется сразу; занято — сообщение, остаётся прежнее
+            Func<Hotkeys.Slot, Func<string, bool>> picked = delegate(Hotkeys.Slot slot)
+            {
+                return delegate(string combo)
+                {
+                    string err = App.Form.ChangeHotkey(slot, combo);
+                    if (err != null) { App.Error(err); return false; }
+                    App.Toast("Готово: " + combo, Theme.Green);
+                    relayout();
+                    return true;
+                };
+            };
+            screenKey.Picked += picked(Hotkeys.Slot.Screen);
+            hot.Picked += picked(Hotkeys.Slot.Chat);
+
+            Action busyKeys = delegate
+            {
+                if (!st.ChatOn) return;
+                if (!MainForm.ChatHotkeyOk) App.Error("Клавиши " + Hotkeys.Get(st, Hotkeys.Slot.Chat) + " заняты другой программой — задайте другие.");
+                else if (ChatModule.ScreenMode(st) && !MainForm.ScreenHotkeyOk) App.Error("Клавиши " + Hotkeys.Get(st, Hotkeys.Slot.Screen) + " заняты другой программой — задайте другие.");
+            };
 
             on.CheckedChanged += delegate
             {
                 st.ChatOn = on.Checked; st.Save();
                 App.Form.ApplyChatHotkey();
-                if (st.ChatOn && !MainForm.ChatHotkeyOk) App.Error("Клавиши " + st.ChatHotkey + " заняты другой программой — выберите другие.");
-                else App.Toast(on.Checked ? "Чат-переводчик включён" : "Чат-переводчик выключен", Theme.Green);
+                if (!st.ChatOn) ScreenTranslate.Close();
+                App.Toast(on.Checked ? "Чат-переводчик включён" : "Чат-переводчик выключен", Theme.Green);
+                busyKeys();
                 relayout();
             };
+            mode.Changed += delegate(int i)
+            {
+                st.ChatMode = i == 0 ? null : "log"; st.Save();
+                ChatModule.Translator.ClearCache();   // своя реплика теперь может идти через другой сервис
+                if (i == 1) ScreenTranslate.Close();
+                App.Form.ApplyChatHotkey();
+                busyKeys();
+                relayout();
+            };
+            spot.SelectedIndexChanged += delegate { st.ChatPanelSpot = spot.SelectedIndex; st.Save(); };
             lang.SelectedIndexChanged += delegate { st.ChatLang = ChatModule.Langs[lang.SelectedIndex]; st.Save(); };
             Action saveKey = delegate
             {
@@ -96,12 +152,6 @@ namespace Tunex
             };
             key.Submit += saveKey;
             key.Box.LostFocus += delegate { saveKey(); };
-            hot.SelectedIndexChanged += delegate
-            {
-                st.ChatHotkey = ChatModule.KeyNames[hot.SelectedIndex]; st.Save();
-                App.Form.ApplyChatHotkey();
-                if (st.ChatOn && !MainForm.ChatHotkeyOk) App.Error("Клавиши " + st.ChatHotkey + " заняты другой программой — выберите другие.");
-            };
             corner.SelectedIndexChanged += delegate { st.ChatCorner = corner.SelectedIndex; st.Save(); ChatOverlay.Apply(); };
             find.Click += delegate
             {
@@ -158,6 +208,7 @@ namespace Tunex
         {
             AppState st = App.Manager.State;
             if (!string.IsNullOrEmpty(ChatModule.StoredKey(st))) return "Сохранён в зашифрованном виде. Вставьте новый, чтобы заменить.";
+            if (ChatModule.ScreenMode(st)) return "Не задан. Ключ Anthropic (sk-ant-…): platform.claude.com → API Keys.";
             return "Не задан — чат будет без перевода. Ключ: " + (ChatModule.IsClaude(st) ? "platform.claude.com → API Keys." : "aistudio.google.com → Get API key.");
         }
 

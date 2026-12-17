@@ -25,8 +25,10 @@ namespace Tunex
         public static readonly string[] ProviderNames = { "Gemini", "Claude" };
         public const string DefaultModel = "gemini-3.5-flash-lite";   // самая быстрая и дешёвая стабильная модель Gemini (декабрь 2026)
         public const string ClaudeModel = "claude-opus-5-5";          // текущая основная модель Claude
+        public const string ScreenModel = "claude-haiku-5-5";         // режим снимка экрана: быстрая и дешёвая модель с распознаванием картинок
 
-        public static bool IsClaude(AppState st) { return st.ChatProvider == "claude"; }
+        // В режиме снимка экрана всё идёт через Claude; в режиме лога — через выбранный сервис
+        public static bool IsClaude(AppState st) { return ScreenMode(st) || st.ChatProvider == "claude"; }
         public static string ProviderName(AppState st) { return IsClaude(st) ? "Claude" : "Gemini"; }
         public static string StoredKey(AppState st) { return IsClaude(st) ? st.ChatClaudeKey : st.ChatKey; }
 
@@ -36,20 +38,15 @@ namespace Tunex
             bool claude = IsClaude(st);
             t.Send = claude ? (ChatTranslator.SendFunc)SendToClaude : SendToGemini;
             t.Key = Unprotect(StoredKey(st));
-            t.Model = claude ? ClaudeModel : (string.IsNullOrEmpty(st.ChatModel) ? DefaultModel : st.ChatModel);
+            t.Model = ScreenMode(st) ? ScreenModel : claude ? ClaudeModel : (string.IsNullOrEmpty(st.ChatModel) ? DefaultModel : st.ChatModel);
         }
 
         // Стандартный шаблон: необязательное время в начале, метка канала в квадратных скобках ([ALL], [TEAM], [Allies]…), имя, двоеточие, сообщение.
         // Переводы строк в поле шаблона не учитываются — длинный шаблон можно разбить на строки.
         public const string DefaultPattern = @"^(?:.*?\s)?\[(?:all|team|allies|party|все|команда)[^\]]*\]\s*(?<name>[^:\r\n]{1,48}?)\s*:\s*(?<message>.+?)\s*$";
 
-        // Горячие клавиши быстрого перевода своей реплики. Ctrl + Shift + F9, F10 и клавиши оверлея (F7, F8, F11, F12, O) уже заняты
-        public static readonly string[] KeyNames = { "Ctrl + Shift + T", "Ctrl + Shift + Y", "Alt + Shift + T", "Ctrl + Shift + F6" };
-        static readonly uint[] KeyMods = { 0x6, 0x6, 0x5, 0x6 };
-        static readonly uint[] KeyCodes = { 0x54, 0x59, 0x54, 0x75 };
-        public static int KeyIndex(string name) { int i = Array.IndexOf(KeyNames, name); return i < 0 ? 0 : i; }
-        public static uint Mods(string name) { return KeyMods[KeyIndex(name)] | 0x4000; }
-        public static uint Vk(string name) { return KeyCodes[KeyIndex(name)]; }
+        // Режим: по снимку экрана (по умолчанию) или чтение console.log
+        public static bool ScreenMode(AppState st) { return st.ChatMode != "log"; }
 
         // Язык перевода входящих: «на русский», «на казахский»…
         public static readonly string[] Langs = { "русский", "казахский", "английский", "украинский" };
@@ -199,7 +196,7 @@ namespace Tunex
             AppState st = App.Manager.State;
             lock (sync)
             {
-                if (!st.ChatOn) { StopLocked(); return; }
+                if (!st.ChatOn || ScreenMode(st)) { StopLocked(); return; }   // в режиме снимка экрана лог не читается
                 if (timer == null) timer = new System.Threading.Timer(delegate { Pump(); }, null, 300, 2000);
                 // Путь к логу мог поменяться — начать заново с конца нового файла
                 string want = LogPath(st, false);
@@ -304,6 +301,12 @@ namespace Tunex
         {
             AppState st = App.Manager.State;
             if (!st.ChatOn) return "Выключен";
+            if (ScreenMode(st))
+            {
+                if (string.IsNullOrEmpty(st.ChatClaudeKey)) return "Нужен ключ Claude API";
+                if (!MainForm.ScreenHotkeyOk) return "Клавиши " + Hotkeys.Get(st, Hotkeys.Slot.Screen) + " заняты другой программой";
+                return "Готов: в игре нажмите " + Hotkeys.Get(st, Hotkeys.Slot.Screen) + ScreenTranslate.LastInfo;
+            }
             LogTail t = tail;
             if (t == null || !File.Exists(t.Path)) return "Лог не найден" + (string.IsNullOrEmpty(st.ChatGameDir) ? " — укажите папку Deadlock" : "");
             int n = lines, m = matched;
@@ -358,7 +361,8 @@ namespace Tunex
             r.ContentType = "application/json; charset=utf-8";
             r.Headers["x-api-key"] = key;
             r.Headers["anthropic-version"] = "2026-10-21";
-            r.Headers["anthropic-beta"] = "server-side-fallback-2026-07-01";   // отказ фильтра безопасности — сервер сам повторит на запасной модели
+            bool haiku = model.StartsWith("claude-haiku", StringComparison.Ordinal);   // у Haiku нет запасной модели на сервере
+            if (!haiku) r.Headers["anthropic-beta"] = "server-side-fallback-2026-07-01";   // отказ фильтра безопасности — сервер сам повторит на запасной модели
             r.Timeout = 30000; r.ReadWriteTimeout = 30000;
             Dictionary<string, object> body = new Dictionary<string, object>();
             body["model"] = model;
@@ -370,7 +374,7 @@ namespace Tunex
             Dictionary<string, object> cfg = new Dictionary<string, object>();
             cfg["effort"] = "low";   // перевод реплики — простая задача: меньше размышлений, быстрее ответ
             body["output_config"] = cfg;
-            body["fallbacks"] = "default";
+            if (!haiku) body["fallbacks"] = "default";
             byte[] data = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(body));
             r.ContentLength = data.Length;
             using (Stream s = r.GetRequestStream()) s.Write(data, 0, data.Length);

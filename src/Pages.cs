@@ -2156,10 +2156,8 @@ namespace Tunex
             SettingRow onRow = c.Add(new SettingRow("Включить оверлей", OverlayText(), on));
             onRow.Glyph = Icons.Display; onRow.GlyphColor = Theme.Accent;
 
-            DarkDropdown key = new DarkDropdown();
-            key.Items.AddRange(Overlay.KeyNames);
-            key.SelectedIndex = Overlay.KeyIndex(st.OverlayKey);
-            SettingRow keyRow = c.Add(new SettingRow("Горячая клавиша", "Показать или скрыть окошко прямо в игре. Ctrl + Shift + F9 и F10 заняты замером FPS и разбором лагов.", key));
+            HotkeyBox key = new HotkeyBox(Hotkeys.Slot.Overlay, Hotkeys.Get(st, Hotkeys.Slot.Overlay));
+            SettingRow keyRow = c.Add(new SettingRow("Горячая клавиша", "Показать или скрыть окошко прямо в игре. Нажмите на поле и затем сочетание.", key));
             keyRow.Glyph = Icons.Settings; keyRow.GlyphColor = Theme.Text2;
 
             DarkDropdown corner = new DarkDropdown();
@@ -2200,13 +2198,20 @@ namespace Tunex
                 st.OverlayOn = on.Checked; apply();
                 App.Toast(on.Checked ? "Оверлей включён: " + st.OverlayKey : "Оверлей выключен", Theme.Green);
             };
-            key.SelectedIndexChanged += delegate { st.OverlayKey = Overlay.KeyNames[key.SelectedIndex]; apply(); };
+            key.Picked += delegate(string combo)
+            {
+                string err = App.Form.ChangeHotkey(Hotkeys.Slot.Overlay, combo);
+                if (err != null) { App.Error(err); return false; }
+                sync();
+                return true;
+            };
             corner.SelectedIndexChanged += delegate { st.OverlayCorner = corner.SelectedIndex; apply(); };
             opacity.Changed += delegate(int v) { st.OverlayOpacity = v; st.Save(); Overlay.Apply(); };
             preview.Click += delegate { Overlay.Toggle(); };
             sync();
 
             ChatSettings.Build(this);
+            AddHotkeys();
 
             Add(new SectionLabel("Работа в фоне"));
             Card t = Add(new Card());
@@ -2221,6 +2226,31 @@ namespace Tunex
                 "Работают горячие клавиши, оверлей, «Разбор лагов» и всё, что Tunex делает при запуске игр. Разделы при этом выгружаются из памяти. " +
                 "Выключите — и крестик будет полностью закрывать Tunex. Закрыть из трея: правый клик по значку → «Выход».", keep));
             kr.Glyph = Icons.Min; kr.GlyphColor = Theme.Accent;
+        }
+
+        // Клавиши замера FPS и разбора лага — тем же полем «нажми сочетание», что у оверлея и чата
+        void AddHotkeys()
+        {
+            AppState st = App.Manager.State;
+            Add(new SectionLabel("Горячие клавиши"));
+            Card c = Add(new Card());
+            Hotkeys.Slot[] slots = { Hotkeys.Slot.Fps, Hotkeys.Slot.Lag };
+            string[] titles = { "Замер FPS", "Разбор лага" };
+            string[] texts = { "Начать или закончить замер прямо из игры.", "Игра дёрнулась — Tunex разберёт, что её притормозило." };
+            for (int i = 0; i < slots.Length; i++)
+            {
+                Hotkeys.Slot slot = slots[i];
+                HotkeyBox box = new HotkeyBox(slot, Hotkeys.Get(st, slot));
+                SettingRow r = c.Add(new SettingRow(titles[i], texts[i], box));
+                r.Glyph = i == 0 ? Icons.Fps : Icons.Lag; r.GlyphColor = Theme.Text2;
+                box.Picked += delegate(string combo)
+                {
+                    string err = App.Form.ChangeHotkey(slot, combo);
+                    if (err != null) { App.Error(err); return false; }
+                    App.Toast("Готово: " + combo, Theme.Green);
+                    return true;
+                };
+            }
         }
 
         static string OverlayText()

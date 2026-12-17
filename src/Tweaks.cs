@@ -914,7 +914,9 @@ namespace Tunex
         public int FpsDuration;                  // длительность замера по кнопке, секунд (0 — 60)
         public int FpsDelay = 10;                // отсчёт перед замером, секунд
         public bool OverlayOn;                   // оверлей поверх игр включён (по умолчанию выключен)
-        public string OverlayKey = "Ctrl + Shift + F8";   // горячая клавиша оверлея — одна из Overlay.KeyNames
+        public string FpsKey = "Ctrl + Shift + F9";      // замер FPS из игры (Hotkeys: «Ctrl + Shift + F9»)
+        public string LagKey = "Ctrl + Shift + F10";     // разбор лага
+        public string OverlayKey = "Ctrl + Shift + F8";   // горячая клавиша оверлея
         public int OverlayCorner = 1;            // 0 — слева сверху, 1 — справа сверху, 2 — слева снизу, 3 — справа снизу
         public int OverlayOpacity = 90;          // непрозрачность, 60–100 %
         public bool ChatOn;                      // чат-переводчик Deadlock включён (по умолчанию выключен)
@@ -923,8 +925,11 @@ namespace Tunex
         public string ChatKey;                   // ключ Gemini, зашифрованный DPAPI (CurrentUser), в Base64
         public string ChatClaudeKey;             // ключ Claude API, зашифрованный так же
         public string ChatModel;                 // модель Gemini; пусто — ChatModule.DefaultModel
-        public string ChatHotkey = "Ctrl + Shift + T";   // быстрый перевод своей реплики — одна из ChatModule.KeyNames
-        public int ChatCorner;                   // угол оверлея чата, как у OverlayCorner; по умолчанию слева сверху
+        public string ChatHotkey = "Ctrl + Shift + T";   // быстрый перевод своей реплики
+        public string ChatMode;                  // "screen" — по снимку экрана (по умолчанию), "log" — чтение console.log
+        public string ChatScreenKey = "Ctrl + Shift + R";   // перевести чат на экране
+        public int ChatPanelSpot;                // место панели перевода экрана — ScreenTranslate.SpotNames; 0 — слева по центру
+        public int ChatCorner;                   // угол оверлея чата (режим лога), как у OverlayCorner; по умолчанию слева сверху
         public string ChatGameDir, ChatLogPath;  // папка Deadlock и найденный console.log
         public string ChatPattern;               // шаблон разбора чата; пусто — ChatModule.DefaultPattern
         public bool NoTray;                      // true — закрытие окна завершает Tunex (по умолчанию остаётся в трее)

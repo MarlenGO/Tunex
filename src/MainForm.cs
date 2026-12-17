@@ -456,23 +456,83 @@ namespace Tunex
             base.OnHandleCreated(e);
             int v = 2; Native.DwmSetWindowAttribute(Handle, 33, ref v, 4);   // скруглённые углы Windows 11
             int dark = Theme.Dark ? 1 : 0; Native.DwmSetWindowAttribute(Handle, 20, ref dark, 4);
-            RegisterHotKey(Handle, HotkeyFps, 0x0002 | 0x0004 | 0x4000, 0x78);   // Ctrl + Shift + F9, без автоповтора
-            LagHotkeyOk = RegisterHotKey(Handle, HotkeyLag, 0x0002 | 0x0004 | 0x4000, 0x79);   // Ctrl + Shift + F10 — разбор лага
+            RegisterSlot(Hotkeys.Slot.Fps);   // замер FPS, по умолчанию Ctrl + Shift + F9
+            RegisterSlot(Hotkeys.Slot.Lag);   // разбор лага, по умолчанию Ctrl + Shift + F10
             ApplyOverlayHotkey();
             ApplyChatHotkey();
             try { ChangeWindowMessageFilterEx(Handle, ShowMessage, 1, IntPtr.Zero); } catch { }
         }
 
-        const int HotkeyFps = 0x7F01, HotkeyLag = 0x7F02, HotkeyOverlay = 0x7F03, HotkeyChat = 0x7F04;
-        public static bool OverlayHotkeyOk = true, ChatHotkeyOk = true;
+        static readonly int HotkeyFps = Hotkeys.Id(Hotkeys.Slot.Fps), HotkeyLag = Hotkeys.Id(Hotkeys.Slot.Lag), HotkeyOverlay = Hotkeys.Id(Hotkeys.Slot.Overlay),
+            HotkeyChat = Hotkeys.Id(Hotkeys.Slot.Chat), HotkeyScreen = Hotkeys.Id(Hotkeys.Slot.Screen);
+        public static bool OverlayHotkeyOk = true, ChatHotkeyOk = true, ScreenHotkeyOk = true, FpsHotkeyOk = true;
+        bool hotkeysSuspended;
 
-        // Чат-переводчик: выключен — клавиша не регистрируется и лог не читается; включён — клавиша быстрого перевода и чтение лога
+        // Нужна ли клавиша сейчас: FPS и лаг — всегда, остальные — когда их функция включена
+        public static bool SlotActive(Hotkeys.Slot s)
+        {
+            AppState st = App.Manager.State;
+            switch (s)
+            {
+                case Hotkeys.Slot.Overlay: return st.OverlayOn;
+                case Hotkeys.Slot.Chat: return st.ChatOn;
+                case Hotkeys.Slot.Screen: return st.ChatOn && ChatModule.ScreenMode(st);
+                default: return true;
+            }
+        }
+
+        bool RegisterSlot(Hotkeys.Slot s)
+        {
+            if (!IsHandleCreated) return true;
+            int id = Hotkeys.Id(s);
+            UnregisterHotKey(Handle, id);
+            bool ok = true;
+            if (!hotkeysSuspended && SlotActive(s))
+            {
+                string k = Hotkeys.Get(App.Manager.State, s);
+                ok = RegisterHotKey(Handle, id, Hotkeys.Mods(k), Hotkeys.Vk(k));
+            }
+            if (!hotkeysSuspended) SetSlotOk(s, ok);
+            return ok;
+        }
+
+        static void SetSlotOk(Hotkeys.Slot s, bool ok)
+        {
+            switch (s)
+            {
+                case Hotkeys.Slot.Fps: FpsHotkeyOk = ok; break;
+                case Hotkeys.Slot.Lag: LagHotkeyOk = ok; break;
+                case Hotkeys.Slot.Overlay: OverlayHotkeyOk = ok; break;
+                case Hotkeys.Slot.Chat: ChatHotkeyOk = ok; break;
+                default: ScreenHotkeyOk = ok; break;
+            }
+        }
+
+        // Пока поле «нажми сочетание» ждёт нажатия, клавиши Tunex отпущены — иначе занятое сочетание сработало бы вместо записи
+        public void SuspendHotkeys(bool on)
+        {
+            if (hotkeysSuspended == on) return;
+            hotkeysSuspended = on;
+            foreach (Hotkeys.Slot s in Hotkeys.All) RegisterSlot(s);
+        }
+
+        // Новое сочетание из настроек: применяется сразу. Ошибка — текст для пользователя, прежнее сочетание остаётся
+        public string ChangeHotkey(Hotkeys.Slot s, string combo)
+        {
+            AppState st = App.Manager.State;
+            string err = Hotkeys.TryChange(Handle, st, s, combo, SlotActive(s) && !hotkeysSuspended);
+            if (err != null) return err;
+            st.Save();
+            SetSlotOk(s, true);
+            return null;
+        }
+
+        // Чат-переводчик: выключен — клавиши не регистрируются и лог не читается; включён — клавиши перевода и (в режиме лога) чтение лога
         public void ApplyChatHotkey()
         {
             if (!IsHandleCreated) return;
-            UnregisterHotKey(Handle, HotkeyChat);
-            AppState st = App.Manager.State;
-            ChatHotkeyOk = !st.ChatOn || RegisterHotKey(Handle, HotkeyChat, ChatModule.Mods(st.ChatHotkey), ChatModule.Vk(st.ChatHotkey));
+            RegisterSlot(Hotkeys.Slot.Chat);
+            RegisterSlot(Hotkeys.Slot.Screen);
             ChatModule.Ui = this;
             ChatModule.Apply();
         }
@@ -487,9 +547,7 @@ namespace Tunex
         public void ApplyOverlayHotkey()
         {
             if (!IsHandleCreated) return;
-            UnregisterHotKey(Handle, HotkeyOverlay);
-            AppState st = App.Manager.State;
-            OverlayHotkeyOk = !st.OverlayOn || RegisterHotKey(Handle, HotkeyOverlay, Overlay.Mods(st.OverlayKey), Overlay.Vk(st.OverlayKey));
+            RegisterSlot(Hotkeys.Slot.Overlay);
             Overlay.Apply();
         }
         public static bool LagHotkeyOk = true;
@@ -595,11 +653,12 @@ namespace Tunex
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyLag) { CaptureLag(); return; }   // Ctrl + Shift + F10
+            if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyLag) { CaptureLag(); return; }   // разбор лага
+            if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyScreen) { ScreenTranslate.Hotkey(); return; }   // перевод чата по снимку экрана
             if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyOverlay) { Overlay.Toggle(); return; }   // оверлей поверх игры
             if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyChat) { QuickTranslateForm.Open(); return; }   // быстрый перевод своей реплики
             if (m.Msg == ShowMessage && ShowMessage != 0) { ShowFromTray(); return; }   // запустили Tunex ещё раз
-            if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyFps)   // WM_HOTKEY: Ctrl + Shift + F9 — замер FPS прямо из игры
+            if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyFps)   // WM_HOTKEY: замер FPS прямо из игры
             {
                 string err = FpsMeter.Hotkey();
                 if (err != null) ShowToast("Замер FPS не начался: " + err, Theme.Red, 8000);
@@ -998,8 +1057,9 @@ namespace Tunex
             tick.Stop();
             if (tray != null) { tray.Visible = false; tray.Dispose(); }
             try { Overlay.Hide(); } catch { }
-            try { UnregisterHotKey(Handle, HotkeyFps); UnregisterHotKey(Handle, HotkeyLag); UnregisterHotKey(Handle, HotkeyOverlay); UnregisterHotKey(Handle, HotkeyChat); } catch { }
+            try { foreach (Hotkeys.Slot s in Hotkeys.All) UnregisterHotKey(Handle, Hotkeys.Id(s)); } catch { }
             try { ChatModule.Stop(); } catch { }
+            try { ScreenTranslate.Close(); } catch { }
             LagRecorder.Stop();
             FpsMeter.Shutdown();
             if (gameFps != null) { try { gameFps.Finish(); } catch { } gameFps = null; }

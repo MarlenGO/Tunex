@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Windows.Forms;
 
 namespace Tunex
 {
@@ -9,6 +10,10 @@ namespace Tunex
     // Состояние пишется во временную папку (переменная TUNEX_STATE_DIR), настоящий журнал не трогается.
     static class SelfTest
     {
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr WindowFromPoint(System.Drawing.Point p);
+
         public static void Run(string reportPath)
         {
             StringBuilder log = new StringBuilder();
@@ -359,9 +364,6 @@ namespace Tunex
                     check(ol.OverlayOn && ol.OverlayKey == "Ctrl + Shift + O" && ol.OverlayCorner == 3 && ol.OverlayOpacity == 75 && ol.NoTray, "оверлей: настройки сохраняются и читаются");
                     AppState fresh = new AppState();
                     check(!fresh.OverlayOn && fresh.OverlayKey == "Ctrl + Shift + F8" && fresh.OverlayOpacity == 90 && !fresh.NoTray, "оверлей: по умолчанию выключен, клавиша Ctrl + Shift + F8, Tunex остаётся в трее");
-                    bool clash = false;
-                    foreach (string k in Overlay.KeyNames) if ((Overlay.Mods(k) & 0x7) == 0x6 && (Overlay.Vk(k) == 0x78 || Overlay.Vk(k) == 0x79)) clash = true;
-                    check(!clash && Overlay.KeyIndex("нет такой") == 0, "оверлей: клавиши не совпадают с Ctrl + Shift + F9 и F10");
 
                     double bps = Overlay.BitsPerSec(1000, 1251000, 1.0), half = Overlay.BitsPerSec(0, 500000, 2.0), reset = Overlay.BitsPerSec(900000, 1000, 1.0);
                     check(Math.Abs(bps - 10000000) < 1 && Math.Abs(half - 2000000) < 1 && reset == 0, "оверлей: скорость из двух замеров байтов (" + bps + " бит/с; сброс счётчика — 0)");
@@ -453,6 +455,7 @@ namespace Tunex
 
                     // Выбор сервиса: у Gemini и Claude свои ключи и модели
                     AppState ps = new AppState();
+                    ps.ChatMode = "log";
                     ps.ChatKey = ChatModule.Protect("gem-key"); ps.ChatClaudeKey = ChatModule.Protect("sk-ant-test");
                     ChatTranslator pt = new ChatTranslator();
                     ChatModule.Configure(pt, ps);
@@ -460,7 +463,10 @@ namespace Tunex
                     ps.ChatProvider = "claude";
                     ChatModule.Configure(pt, ps);
                     bool cla = pt.Key == "sk-ant-test" && pt.Model == ChatModule.ClaudeModel && ChatModule.ProviderName(ps) == "Claude";
-                    check(new AppState().ChatProvider == "gemini" && gem && cla, "чат: переключатель Gemini / Claude берёт ключ и модель выбранного сервиса");
+                    ps.ChatMode = null; ps.ChatProvider = "gemini";
+                    ChatModule.Configure(pt, ps);
+                    bool scrCfg = pt.Key == "sk-ant-test" && pt.Model == ChatModule.ScreenModel;
+                    check(new AppState().ChatProvider == "gemini" && gem && cla && scrCfg, "чат: переключатель Gemini / Claude берёт ключ и модель выбранного сервиса, режим снимка — Claude Haiku");
 
                     // Чтение только новых строк
                     string tdir = Path.Combine(Path.GetTempPath(), "tunex-chat-test");
@@ -515,6 +521,7 @@ namespace Tunex
                     check(chk.StartsWith("Совпадений: 1 из 2") && chk.Contains("Bob — hi"), "чат: «Проверить на логе» показывает имя и сообщение");
 
                     // Выключен — ни таймера, ни наблюдателя; включён — наблюдатель на логе
+                    cs.ChatMode = "log";
                     cs.ChatOn = false; ChatModule.Apply();
                     check(!ChatModule.Running && !ChatModule.WatcherActive, "чат: выключен — нагрузки нет");
                     cs.ChatOn = true; ChatModule.Apply();
@@ -523,18 +530,209 @@ namespace Tunex
                     cs.ChatOn = false; ChatModule.Apply();
                     check(watching && !ChatModule.Running && !ChatModule.WatcherActive, "чат: включён — следит за логом, выключили — всё освобождено");
 
-                    // Клавиши не совпадают с уже занятыми
-                    bool kc = false;
-                    foreach (string k in ChatModule.KeyNames)
-                    {
-                        uint mo = ChatModule.Mods(k) & 0x7, vk = ChatModule.Vk(k);
-                        if (mo == 0x6 && (vk == 0x78 || vk == 0x79)) kc = true;
-                        foreach (string o in Overlay.KeyNames) if ((Overlay.Mods(o) & 0x7) == mo && Overlay.Vk(o) == vk) kc = true;
-                    }
-                    check(!kc && ChatModule.KeyNames.Length == new HashSet<string>(ChatModule.KeyNames).Count, "чат: клавиши не пересекаются с FPS, разбором лагов и оверлеем");
+                    // Режим снимка экрана: лог не читается вовсе
+                    cs.ChatMode = null; cs.ChatOn = true; ChatModule.Apply();
+                    check(ChatModule.ScreenMode(new AppState()) && !ChatModule.Running && !ChatModule.WatcherActive && ChatModule.Status() == "Нужен ключ Claude API",
+                        "чат: по умолчанию режим снимка экрана — лог не читается, статус просит ключ Claude");
+                    cs.ChatOn = false; ChatModule.Apply();
 
                     cs.ChatGameDir = null; cs.ChatLogPath = null; cs.Save();
                     try { Directory.Delete(tdir, true); } catch { }
+                }
+
+                // Горячие клавиши: разбор, сохранение, конфликты
+                {
+                    string[] good = { "Ctrl + Shift + R", "Alt + Shift + O", "Ctrl + Alt + Num 5", "Ctrl + F12", "Ctrl + ]", "Ctrl + Shift + F10" };
+                    bool round = true; string rl = "";
+                    foreach (string g in good) { uint hm, hk; if (!Hotkeys.Parse(g, out hm, out hk) || Hotkeys.Format(hm, hk) != g) { round = false; rl += g + "; "; } }
+                    uint rm, rk; Hotkeys.Parse("Ctrl + Shift + R", out rm, out rk);
+                    string[] badKeys = { "Shift + T", "T", "Ctrl + Shift", "Ctrl + Foo", "", null, "Ctrl + Shift + ShiftKey" };
+                    bool rejected = true;
+                    foreach (string b in badKeys) { uint hm, hk; if (Hotkeys.Parse(b, out hm, out hk)) { rejected = false; rl += "принято «" + b + "»; "; } }
+                    check(round && rejected && rm == (Hotkeys.Ctrl | Hotkeys.Shift) && rk == 0x52 && Hotkeys.Mods("Ctrl + Shift + R") == 0x4006,
+                        "клавиши: сочетания разбираются и записываются обратно, без Ctrl/Alt/Win — отклоняются " + rl);
+
+                    AppState hd = new AppState();
+                    bool distinct = true; string dl = "";
+                    foreach (Hotkeys.Slot s in Hotkeys.All) { dl += Hotkeys.Get(hd, s) + "; "; if (Hotkeys.Conflict(hd, s, Hotkeys.Get(hd, s)) != null) distinct = false; }
+                    check(distinct && Hotkeys.Get(hd, Hotkeys.Slot.Screen) == "Ctrl + Shift + R" && Hotkeys.Get(hd, Hotkeys.Slot.Chat) == "Ctrl + Shift + T",
+                        "клавиши по умолчанию не пересекаются: " + dl);
+
+                    AppState hs = App.Manager.State;
+                    hs.ChatScreenKey = "Ctrl + Alt + K"; hs.FpsKey = "Ctrl + Alt + F9"; hs.LagKey = "испорчено"; hs.Save();
+                    AppState hl = AppState.Load();
+                    check(hl.ChatScreenKey == "Ctrl + Alt + K" && Hotkeys.Get(hl, Hotkeys.Slot.Fps) == "Ctrl + Alt + F9" && Hotkeys.Get(hl, Hotkeys.Slot.Lag) == "Ctrl + Shift + F10",
+                        "клавиши: сохраняются и читаются, испорченное значение — сочетание по умолчанию");
+                    hs.ChatScreenKey = "Ctrl + Shift + R"; hs.FpsKey = "Ctrl + Shift + F9"; hs.LagKey = "Ctrl + Shift + F10"; hs.Save();
+
+                    // Отказ при конфликте внутри Tunex и при занятом другой программой сочетании; прежнее остаётся
+                    using (Form owner = new Form())
+                    using (Form other = new Form())
+                    {
+                        IntPtr h = owner.Handle, oh = other.Handle;
+                        AppState ts = new AppState();
+                        string e1 = Hotkeys.TryChange(h, ts, Hotkeys.Slot.Screen, "Ctrl + Shift + F9", false);
+                        bool tunexClash = e1 != null && e1.Contains("замер FPS") && ts.ChatScreenKey == "Ctrl + Shift + R";
+                        const string Busy = "Ctrl + Alt + Shift + F7";
+                        bool held = Hotkeys.RegisterHotKey(oh, 0x7E00, Hotkeys.Mods(Busy), Hotkeys.Vk(Busy));
+                        string e2 = Hotkeys.TryChange(h, ts, Hotkeys.Slot.Screen, Busy, false);
+                        bool osClash = held && e2 != null && e2.Contains("другой программой") && ts.ChatScreenKey == "Ctrl + Shift + R";
+                        Hotkeys.UnregisterHotKey(oh, 0x7E00);
+                        string e3 = Hotkeys.TryChange(h, ts, Hotkeys.Slot.Screen, Busy, false);
+                        bool freed = Hotkeys.RegisterHotKey(oh, 0x7E00, Hotkeys.Mods(Busy), Hotkeys.Vk(Busy));   // неактивная функция — сочетание только проверено и отпущено
+                        Hotkeys.UnregisterHotKey(oh, 0x7E00);
+                        check(tunexClash && osClash && e3 == null && ts.ChatScreenKey == Busy && freed,
+                            "клавиши: занятое в Tunex или другой программой сочетание не принимается, прежнее остаётся (" + e1 + " / " + e2 + ")");
+                    }
+                }
+
+                // Перевод по снимку экрана: размер картинки, координаты, иконки, ответ модели, кэш, панель
+                {
+                    System.Drawing.Size s1 = ScreenTranslate.ResizedSize(1920, 1080, ScreenTranslate.MaxEdge, ScreenTranslate.MaxTokens);
+                    System.Drawing.Size s2 = ScreenTranslate.ResizedSize(1920, 1080, 1568, 1568);
+                    System.Drawing.Size s3 = ScreenTranslate.ResizedSize(1075, 1520, 1568, 1568);
+                    System.Drawing.Size s4 = ScreenTranslate.ResizedSize(800, 600, ScreenTranslate.MaxEdge, ScreenTranslate.MaxTokens);
+                    check(s1 == new System.Drawing.Size(1568, 882) && s2 == new System.Drawing.Size(1456, 819) && s3 == new System.Drawing.Size(924, 1307) && s4 == new System.Drawing.Size(800, 600),
+                        "снимок: размер для модели — 1920×1080 → " + s1.Width + "×" + s1.Height + " (как считает Claude)");
+
+                    System.Drawing.Size small = new System.Drawing.Size(1568, 882), full = new System.Drawing.Size(1920, 1080);
+                    System.Drawing.Rectangle sb1 = ScreenTranslate.ScaleBox(new int[] { 100, 200, 140, 240 }, small, full);
+                    System.Drawing.Rectangle sb2 = ScreenTranslate.ScaleBox(new int[] { 1500, 850, 1700, 950 }, small, full);
+                    System.Drawing.Rectangle sb3 = ScreenTranslate.ScaleBox(new int[] { 140, 240, 100, 200 }, small, full);
+                    check(sb1 == new System.Drawing.Rectangle(122, 245, 49, 49) && sb2 == new System.Drawing.Rectangle(1837, 1041, 83, 39) && sb3 == sb1
+                        && ScreenTranslate.ScaleBox(null, small, full).IsEmpty && ScreenTranslate.ScaleBox(new int[] { 1, 2 }, small, full).IsEmpty,
+                        "снимок: рамка из уменьшенной картинки пересчитана в полный снимок " + sb1 + ", за краем — обрезана " + sb2);
+
+                    using (System.Drawing.Bitmap pic = new System.Drawing.Bitmap(400, 300))
+                    {
+                        using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(pic))
+                        {
+                            g.Clear(System.Drawing.Color.Blue);
+                            g.FillRectangle(System.Drawing.Brushes.Red, 50, 60, 40, 40);
+                            g.FillRectangle(System.Drawing.Brushes.Lime, 380, 100, 20, 40);
+                        }
+                        System.Drawing.Bitmap c1 = ScreenTranslate.Crop(pic, new System.Drawing.Rectangle(50, 60, 40, 40), 32);
+                        System.Drawing.Bitmap c2 = ScreenTranslate.Crop(pic, new System.Drawing.Rectangle(380, 100, 40, 40), 32);   // половина за краем
+                        System.Drawing.Bitmap c3 = ScreenTranslate.Crop(pic, new System.Drawing.Rectangle(390, 100, 40, 40), 32);   // почти вся за краем
+                        System.Drawing.Bitmap c4 = ScreenTranslate.Crop(pic, new System.Drawing.Rectangle(500, 500, 40, 40), 32);   // целиком за экраном
+                        System.Drawing.Bitmap c5 = ScreenTranslate.Crop(pic, new System.Drawing.Rectangle(10, 10, 100, 10), 32);    // кривая
+                        System.Drawing.Bitmap c6 = ScreenTranslate.Crop(pic, System.Drawing.Rectangle.Empty, 32);
+                        bool cropOk = c1 != null && c1.Width == 32 && c1.GetPixel(16, 16).ToArgb() == System.Drawing.Color.Red.ToArgb()
+                            && c2 != null && c2.GetPixel(8, 16).ToArgb() == System.Drawing.Color.Lime.ToArgb() && c2.GetPixel(24, 16).A == 0
+                            && c3 == null && c4 == null && c5 == null && c6 == null;
+                        foreach (System.Drawing.Bitmap b in new System.Drawing.Bitmap[] { c1, c2 }) if (b != null) b.Dispose();
+                        check(cropOk, "снимок: иконка вырезается по рамке, рамка за краем экрана — видимая часть или без иконки, кривая — без иконки");
+                    }
+
+                    // Ответ модели (структурированный JSON внутри текстового блока)
+                    string answer = "{\"messages\":[{\"text\":\"gg ez\",\"translation\":\"изи катка\",\"avatar\":[100,200,140,240],\"team\":\"orange\"}," +
+                        "{\"text\":\"push mid\",\"translation\":\"пушим мид\",\"avatar\":[],\"team\":\"unknown\"},{\"text\":\"\",\"translation\":\"\",\"avatar\":[],\"team\":\"blue\"}]}";
+                    System.Web.Script.Serialization.JavaScriptSerializer sjs = new System.Web.Script.Serialization.JavaScriptSerializer();
+                    Func<string, string, string> wrap = delegate(string text, string stop)
+                    {
+                        return "{\"id\":\"msg_01\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-haiku-5-5\",\"content\":[{\"type\":\"text\",\"text\":" + sjs.Serialize(text) +
+                            "}],\"stop_reason\":\"" + stop + "\",\"usage\":{\"input_tokens\":2140,\"output_tokens\":96}}";
+                    };
+                    List<ScreenLine> pr = ScreenTranslate.ParseResponse(wrap(answer, "end_turn"));
+                    bool parseOk = pr.Count == 2 && pr[0].Text == "gg ez" && pr[0].Translation == "изи катка" && pr[0].Team == "orange" && pr[0].Box != null && pr[0].Box[3] == 240
+                        && pr[1].Box == null && pr[1].Team == "unknown";
+                    bool emptyOk = ScreenTranslate.ParseResponse(wrap("{\"messages\":[]}", "end_turn")).Count == 0;
+                    string refusal = null, garbage = null, cutOff = null;
+                    try { ScreenTranslate.ParseResponse("{\"type\":\"message\",\"content\":[],\"stop_reason\":\"refusal\"}"); } catch (ScreenError ex) { refusal = ex.Message; }
+                    try { ScreenTranslate.ParseResponse(wrap("Вот перевод: привет", "end_turn")); } catch (ScreenError ex) { garbage = ex.Message; }
+                    try { ScreenTranslate.ParseResponse(wrap("{\"messages\":[{\"text\":\"a", "max_tokens")); } catch (ScreenError ex) { cutOff = ex.Message; }
+                    check(parseOk && emptyOk && refusal != null && garbage != null && cutOff != null && cutOff.Contains("оборвался"),
+                        "снимок: ответ модели разбирается (" + pr.Count + " сообщения), пустой список, отказ, не тот формат и обрыв — понятные ошибки");
+                    check(ScreenTranslate.HttpError(401, "").Contains("Ключ") && ScreenTranslate.HttpError(529, "").Contains("перегружен")
+                        && ScreenTranslate.HttpError(400, "Your credit balance is too low").Contains("кредиты"), "снимок: ошибки API — понятным текстом");
+
+                    // Запрос: модель, формат ответа, картинка нужного размера
+                    string req = ScreenTranslate.BuildRequest("QUJD", small, "русский", new List<string> { "gg ez" });
+                    Dictionary<string, object> rq = sjs.Deserialize<Dictionary<string, object>>(req);
+                    Dictionary<string, object> oc = (Dictionary<string, object>)rq["output_config"];
+                    string reqText = sjs.Serialize(rq["messages"]);
+                    check((string)rq["model"] == "claude-haiku-5-5" && (int)rq["max_tokens"] == 1024 && (string)oc["effort"] == "low"
+                        && (string)((Dictionary<string, object>)oc["format"])["type"] == "json_schema" && reqText.Contains("image/jpeg") && reqText.Contains("1568×882") && reqText.Contains("gg ez")
+                        && !rq.ContainsKey("fallbacks"), "снимок: запрос — claude-haiku-5-5, effort low, ответ по JSON-схеме, картинка JPEG, уже переведённые фразы");
+
+                    // Весь путь с подменённой сетью: снимок 1920×1080 → картинка 1568×882 → строки с иконками → кэш
+                    ScreenTranslate.ClearCache();
+                    Func<string, string, string> realSend = ScreenTranslate.Send;
+                    string sentBody = null; string reply = answer;
+                    ScreenTranslate.Send = delegate(string k, string body) { sentBody = body; return wrap(reply, "end_turn"); };
+                    try
+                    {
+                        using (System.Drawing.Bitmap shot = new System.Drawing.Bitmap(1920, 1080))
+                        {
+                            using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(shot)) { g.Clear(System.Drawing.Color.DimGray); g.FillEllipse(System.Drawing.Brushes.Orange, 122, 245, 49, 49); }
+                            int calls = ScreenTranslate.NetCalls;
+                            List<ScreenLine> run1 = ScreenTranslate.Run("sk-ant-test", shot, "русский");
+                            Dictionary<string, object> sent = sjs.Deserialize<Dictionary<string, object>>(sentBody);
+                            Dictionary<string, object> imgSrc = (Dictionary<string, object>)((Dictionary<string, object>)((System.Collections.ArrayList)((Dictionary<string, object>)((System.Collections.ArrayList)sent["messages"])[0])["content"])[0])["source"];
+                            System.Drawing.Size sentSize;
+                            using (MemoryStream ms = new MemoryStream(Convert.FromBase64String((string)imgSrc["data"])))
+                            using (System.Drawing.Image im = System.Drawing.Image.FromStream(ms)) sentSize = im.Size;
+                            bool r1ok = run1.Count == 2 && run1[0].Icon != null && run1[0].Area == new System.Drawing.Rectangle(122, 245, 49, 49) && run1[1].Icon == null
+                                && sentSize == new System.Drawing.Size(1568, 882) && ScreenTranslate.NetCalls == calls + 1;
+                            // Второй раз то же сообщение: модель оставляет перевод пустым — он берётся из кэша, строка в панели есть
+                            reply = "{\"messages\":[{\"text\":\"GG  ez\",\"translation\":\"\",\"avatar\":[100,200,140,240],\"team\":\"orange\"},{\"text\":\"report him\",\"translation\":\"кидай репорт\",\"avatar\":[],\"team\":\"unknown\"}]}";
+                            List<ScreenLine> run2 = ScreenTranslate.Run("sk-ant-test", shot, "русский");
+                            bool r2ok = sentBody.Contains("gg ez") && run2.Count == 2 && run2[0].Translation == "изи катка" && run2[0].Cached && run2[1].Translation == "кидай репорт" && !run2[1].Cached
+                                && ScreenTranslate.Known("русский").Contains("report him") && ScreenTranslate.Known("казахский").Count == 0;
+                            check(r1ok, "снимок: весь путь — картинка " + sentSize.Width + "×" + sentSize.Height + ", иконка вырезана, строка без рамки — без иконки");
+                            check(r2ok, "снимок: кэш — знакомое сообщение не переводится заново, но показывается");
+
+                            // Панель: 4 строки, клики проходят насквозь, фокус не берёт
+                            run2.AddRange(ScreenTranslate.Run("sk-ant-test", shot, "русский"));
+                            run2[2].Team = "blue";
+                            run2[3].Translation = "Длинное сообщение, чтобы проверить перенос строки в панели перевода поверх игры";
+                            System.Drawing.Rectangle scr = Screen.PrimaryScreen.Bounds;
+                            ScreenPanelForm panel = ScreenTranslate.Panel;
+                            IntPtr fgBefore = GetForegroundWindow();
+                            panel.ShowRows(scr, run2);
+                            Application.DoEvents();
+                            int ex = GetWindowLong(panel.Handle, -20);
+                            System.Drawing.Point mid = new System.Drawing.Point(panel.Left + panel.Width / 2, panel.Top + panel.Height / 2);
+                            IntPtr hit = WindowFromPoint(mid);
+                            System.Drawing.Point spot0 = ScreenTranslate.Place(scr, panel.Size, 0);
+                            bool panelOk = panel.Visible && panel.RowCount == 4 && (ex & 0x20) != 0 && (ex & 0x80) != 0 && (ex & 0x08000000) != 0 && hit != panel.Handle
+                                && GetForegroundWindow() == fgBefore && panel.Location == spot0 && Math.Abs(spot0.Y + panel.Height / 2 - (scr.Top + scr.Height / 2)) <= 1;
+                            string shots = Environment.GetEnvironmentVariable("TUNEX_SELFTEST_SHOTS");
+                            if (!string.IsNullOrEmpty(shots))
+                                using (System.Drawing.Bitmap pb = new System.Drawing.Bitmap(panel.Width, panel.Height))
+                                {
+                                    panel.DrawToBitmap(pb, new System.Drawing.Rectangle(0, 0, panel.Width, panel.Height));
+                                    pb.Save(Path.Combine(shots, "panel.png"));
+                                }
+                            panel.HidePanel();
+                            check(panelOk && !panel.Visible && panel.RowCount == 0,
+                                "снимок: панель — 4 строки слева по центру, клики проходят насквозь, фокус не берёт, скрывается");
+                        }
+                    }
+                    finally { ScreenTranslate.Send = realSend; ScreenTranslate.ClearCache(); }
+
+                    using (System.Drawing.Bitmap black = new System.Drawing.Bitmap(640, 360))
+                    using (System.Drawing.Bitmap game = new System.Drawing.Bitmap(640, 360))
+                    {
+                        using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(black)) g.Clear(System.Drawing.Color.Black);
+                        using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(game)) { g.Clear(System.Drawing.Color.Black); g.FillRectangle(System.Drawing.Brushes.SteelBlue, 0, 0, 640, 120); }
+                        check(ScreenTranslate.IsBlack(black) && !ScreenTranslate.IsBlack(game), "снимок: чёрный снимок (полноэкранный режим) распознаётся");
+                    }
+
+                    // Клавиша без ключа: подсказка в панели, в сеть не ходит; второе нажатие — скрыть
+                    AppState ks = App.Manager.State;
+                    ks.ChatOn = true; ks.ChatMode = null; ks.ChatClaudeKey = null;
+                    int before2 = ScreenTranslate.NetCalls;
+                    ScreenTranslate.Hotkey();
+                    bool hinted = ScreenTranslate.PanelVisible && ScreenTranslate.Panel.Status.StartsWith("Нужен ключ Claude API");
+                    ScreenTranslate.Hotkey();
+                    bool hid = !ScreenTranslate.PanelVisible;
+                    ks.ChatMode = "log"; ScreenTranslate.Hotkey();
+                    bool ignored = !ScreenTranslate.PanelVisible;
+                    ks.ChatOn = false; ks.ChatMode = null;
+                    ScreenTranslate.Close();
+                    check(hinted && hid && ignored && ScreenTranslate.NetCalls == before2 && !ScreenTranslate.PanelCreated,
+                        "снимок: без ключа — подсказка, без запроса; повторное нажатие скрывает; в режиме лога клавиша не работает");
                 }
 
                 // Игры: требования Steam
